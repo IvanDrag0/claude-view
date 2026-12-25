@@ -8,10 +8,7 @@ pre-commit:
     rustfmt:
       priority: 1
       glob: "*.rs"
-      run: |
-        files=()
-        for f in {staged_files}; do [ -f "$f" ] && files+=("$f"); done
-        [ ${#files[@]} -eq 0 ] || { rustfmt --edition 2024 --config skip_children=true "${files[@]}" && git add "${files[@]}"; }
+      run: bash scripts/rustfmt-staged.sh {staged_files}
     arch:
       priority: 2
       run: bun run check:arch

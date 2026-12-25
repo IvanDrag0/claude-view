@@ -21,7 +21,18 @@
     ".worktrees",
     "storybook-static"
   ],
-  "workspaces": ["apps/*", "packages/*", "sidecar", "infra/*"],
+  "workspaces": [
+    "apps/landing",
+    "apps/mobile",
+    "apps/share",
+    "apps/web",
+    "packages/design-tokens",
+    "packages/plugin",
+    "packages/shared",
+    "sidecar",
+    "infra/install-worker",
+    "infra/share-worker"
+  ],
   "sizeRatchetFile": "tools/size-ratchet.json",
   "sizeRatchetSkipTests": true,
   "allowedCloudWorkflows": [".github/workflows/release.yml"],
