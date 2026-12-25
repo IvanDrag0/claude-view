@@ -101,6 +101,11 @@ pub async fn create_share(
         .unwrap_or_else(|| session.preview.chars().take(80).collect::<String>());
 
     let path = std::path::PathBuf::from(&file_path);
+    if !path.exists() {
+        return Err(ApiError::NotFound(format!(
+            "The transcript of session {session_id} no longer exists"
+        )));
+    }
 
     let share_meta = ShareSessionMetadata {
         session_id: session_id.clone(),

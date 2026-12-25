@@ -235,17 +235,4 @@ impl Database {
             .await?;
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
-
-    /// Get all session file_paths from the database.
-    ///
-    /// Returns every non-empty `file_path` in `session_stats`.
-    /// Used by the stale-session pruning step to check which files still exist on disk.
-    pub async fn get_all_session_file_paths(&self) -> DbResult<Vec<String>> {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT file_path FROM session_stats WHERE file_path IS NOT NULL AND file_path != ''",
-        )
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows.into_iter().map(|(path,)| path).collect())
-    }
 }
