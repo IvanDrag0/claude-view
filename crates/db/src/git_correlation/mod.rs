@@ -39,3 +39,14 @@ pub use matching::{tier1_match, tier2_match};
 // Sync pipeline
 pub use incremental::GitSyncCache;
 pub use sync::{correlate_session, run_git_sync, run_git_sync_incremental};
+
+/// A temp root outside any git repository: `$TMPDIR` can point inside this one,
+/// and Windows has no `/tmp`.
+#[cfg(test)]
+fn temp_root() -> std::path::PathBuf {
+    if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        "/tmp".into()
+    }
+}

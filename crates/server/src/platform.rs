@@ -60,8 +60,9 @@ mod tests {
 
     #[test]
     fn missing_pid_reports_not_found() {
-        // PID 0 is never a killable user process on any supported platform.
-        let err = terminate_pid(0, false).unwrap_err();
+        // PID 0 is never listed on Unix; on Windows it is the idle process.
+        let pid = if cfg!(windows) { u32::MAX } else { 0 };
+        let err = terminate_pid(pid, false).unwrap_err();
         assert!(err.contains("not found"), "unexpected error: {err}");
     }
 

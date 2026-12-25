@@ -729,23 +729,23 @@ mod tests {
     async fn test_tempfile_stdout_captures_beyond_64kb() {
         use std::process::Stdio;
 
-        // Write a script that outputs >64KB to stdout (simulates Node.js CLI)
-        let script = tempfile::NamedTempFile::with_suffix(".sh").unwrap();
+        // A child process that outputs >64KB to stdout (simulates Node.js CLI)
         let payload_size = 80_000; // well beyond 64KB
-        std::fs::write(
-            script.path(),
-            format!("#!/bin/sh\nprintf '%0{}d' 0", payload_size),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(script.path(), std::fs::Permissions::from_mode(0o755))
-                .unwrap();
-        }
+        let payload = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(payload.path(), "0".repeat(payload_size)).unwrap();
+        let print_payload = || {
+            let print: &[&str] = if cfg!(windows) {
+                &["cmd", "/C", "type"]
+            } else {
+                &["cat"]
+            };
+            let mut command = tokio::process::Command::new(print[0]);
+            command.args(&print[1..]).arg(payload.path());
+            command
+        };
 
         // Method 1: piped stdout (may truncate for Node.js CLIs)
-        let piped_output = tokio::process::Command::new(script.path())
+        let piped_output = print_payload()
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .output()
@@ -756,7 +756,7 @@ mod tests {
         let stdout_file = tempfile::NamedTempFile::new().unwrap();
         let stdout_fd: Stdio = stdout_file.as_file().try_clone().unwrap().into();
 
-        let mut child = tokio::process::Command::new(script.path())
+        let mut child = print_payload()
             .stdout(stdout_fd)
             .stderr(Stdio::null())
             .spawn()
@@ -765,12 +765,12 @@ mod tests {
 
         let tempfile_output = tokio::fs::read_to_string(stdout_file.path()).await.unwrap();
 
-        // Both should capture the full output for a shell script
-        // (shell scripts don't have Node's async stdout issue)
+        // Both should capture the full output for a system command
+        // (which doesn't have Node's async stdout issue)
         assert_eq!(
             piped_output.stdout.len(),
             payload_size,
-            "piped output should be complete for shell scripts"
+            "piped output should be complete for system commands"
         );
         assert_eq!(
             tempfile_output.len(),

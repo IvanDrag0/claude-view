@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import { resolve } from 'node:path'
@@ -9,7 +9,8 @@ const sidecarRoot = resolve(fileURLToPath(import.meta.url), '../..')
 
 describe('bundle integrity', () => {
   beforeAll(() => {
-    execFileSync('bun', ['run', 'build'], { cwd: sidecarRoot, stdio: 'pipe' })
+    // Through a shell: `bun` can be a .cmd file on Windows.
+    execSync('bun run build', { cwd: sidecarRoot, stdio: 'pipe' })
     if (!existsSync(resolve(sidecarRoot, 'dist', 'index.js'))) {
       throw new Error('Build did not produce dist/index.js')
     }

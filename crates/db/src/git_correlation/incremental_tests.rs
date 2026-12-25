@@ -31,7 +31,7 @@ fn fixture_git(path: &std::path::Path, args: &[&str]) -> String {
 async fn incremental_sync_skips_idle_but_detects_commit_and_session_changes() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     fixture_git(tmp.path(), &["init", "-b", "main"]);
     fixture_git(tmp.path(), &["commit", "--allow-empty", "-m", "first"]);
     let path = tmp.path().to_str().unwrap();
@@ -86,7 +86,7 @@ async fn incremental_sync_skips_idle_but_detects_commit_and_session_changes() {
 async fn incremental_sync_deduplicates_subdirectories_and_symlinks() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     let repo = tmp.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
     fixture_git(&repo, &["init", "-b", "main"]);
@@ -127,7 +127,7 @@ async fn incremental_sync_deduplicates_subdirectories_and_symlinks() {
 async fn incremental_sync_tracks_branch_reset_packing_and_worktree_heads() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     let repo = tmp.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
     fixture_git(&repo, &["init", "-b", "main"]);
@@ -247,7 +247,7 @@ async fn incremental_sync_tracks_branch_reset_packing_and_worktree_heads() {
 async fn incremental_sync_retries_errors_and_evicts_deleted_inputs() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     let repo = tmp.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
     fixture_git(&repo, &["init", "-b", "main"]);
@@ -351,7 +351,7 @@ async fn incremental_sync_retries_errors_and_evicts_deleted_inputs() {
 async fn incremental_sync_keeps_manual_refresh_and_safety_refresh() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     fixture_git(tmp.path(), &["init", "-b", "main"]);
     fixture_git(tmp.path(), &["commit", "--allow-empty", "-m", "first"]);
     let now = jiff::Timestamp::now().as_second();
@@ -386,7 +386,7 @@ async fn incremental_sync_keeps_manual_refresh_and_safety_refresh() {
 async fn git_sync_workload_idle_and_changed_repo() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     for i in 0..2 {
         let repo = tmp.path().join(format!("repo-{i}"));
         std::fs::create_dir(&repo).unwrap();
@@ -449,7 +449,7 @@ async fn git_sync_workload_idle_and_changed_repo() {
 async fn incremental_sync_handles_bare_repos_and_unknown_metadata_conservatively() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     fixture_git(tmp.path(), &["init", "-b", "main"]);
     fixture_git(tmp.path(), &["commit", "--allow-empty", "-m", "first"]);
     let bare = tmp.path().join("bare.git");
@@ -517,7 +517,7 @@ async fn incremental_sync_handles_bare_repos_and_unknown_metadata_conservatively
 async fn incremental_sync_isolates_failed_repo_from_healthy_cache() {
     let db = Database::new_in_memory().await.unwrap();
     let mut cache = GitSyncCache::default();
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     for id in ["healthy", "failing"] {
         let repo = tmp.path().join(id);
         std::fs::create_dir(&repo).unwrap();

@@ -140,16 +140,24 @@ mod tests {
     }
 
     use super::*;
+    use std::path::Path;
+
+    // Absolute on the platform the test runs on.
+    const DATA_DIR: &str = if cfg!(windows) {
+        "C:/tmp/test-cv"
+    } else {
+        "/tmp/test-cv"
+    };
 
     #[test]
     fn test_data_dir_uses_env_var_absolute() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-claude-view-data");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let dir = data_dir();
-        assert_eq!(dir, PathBuf::from("/tmp/test-claude-view-data"));
+        assert_eq!(dir, PathBuf::from(DATA_DIR));
     }
 
     #[test]
@@ -185,45 +193,45 @@ mod tests {
     #[test]
     fn test_db_path_derives_from_data_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let path = db_path().unwrap();
-        assert_eq!(path, PathBuf::from("/tmp/test-cv/claude-view.db"));
+        assert_eq!(path, Path::new(DATA_DIR).join("claude-view.db"));
     }
 
     #[test]
     fn test_obsolete_session_search_index_dir_derives_from_data_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let path = obsolete_session_search_index_dir().unwrap();
-        assert_eq!(path, PathBuf::from("/tmp/test-cv/search-index"));
+        assert_eq!(path, Path::new(DATA_DIR).join("search-index"));
     }
 
     #[test]
     fn test_lock_dir_derives_from_data_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let path = lock_dir().unwrap();
-        assert_eq!(path, PathBuf::from("/tmp/test-cv/locks"));
+        assert_eq!(path, Path::new(DATA_DIR).join("locks"));
     }
 
     #[test]
     fn test_config_dir_follows_data_dir_override() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv-sandbox");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let dir = config_dir();
-        assert_eq!(dir, PathBuf::from("/tmp/test-cv-sandbox"));
+        assert_eq!(dir, PathBuf::from(DATA_DIR));
     }
 
     #[test]
@@ -244,39 +252,39 @@ mod tests {
     #[test]
     fn test_archive_dir_derives_from_config_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let path = archive_dir();
-        assert_eq!(path, PathBuf::from("/tmp/test-cv/archives"));
+        assert_eq!(path, Path::new(DATA_DIR).join("archives"));
     }
 
     #[test]
     fn test_workflows_dirs_derive_from_config_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/test-cv");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         assert_eq!(
             workflows_official_dir(),
-            PathBuf::from("/tmp/test-cv/workflows/official")
+            Path::new(DATA_DIR).join("workflows/official")
         );
         assert_eq!(
             workflows_user_dir(),
-            PathBuf::from("/tmp/test-cv/workflows/user")
+            Path::new(DATA_DIR).join("workflows/user")
         );
     }
 
     #[test]
     fn log_dir_is_under_data_dir() {
         if let Some(mut command) = test_env::command() {
-            command.env("CLAUDE_VIEW_DATA_DIR", "/tmp/cv-test-log-dir-xyz");
+            command.env("CLAUDE_VIEW_DATA_DIR", DATA_DIR);
             test_env::run(command);
             return;
         }
         let dir = log_dir();
-        assert_eq!(dir, PathBuf::from("/tmp/cv-test-log-dir-xyz/logs"));
+        assert_eq!(dir, Path::new(DATA_DIR).join("logs"));
     }
 }

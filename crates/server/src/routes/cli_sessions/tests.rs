@@ -15,6 +15,10 @@ use tmux::mock::MockTmux;
 use tower::ServiceExt;
 use types::CreateResponse;
 
+mod test_env {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../test_env.rs"));
+}
+
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -54,9 +58,9 @@ async fn do_request(
 }
 
 /// Write a fake pid.json so the handler's poll loop resolves.
-/// Returns a guard that removes the file on drop.
-fn write_fake_pid_json(pid: u32, session_id: &str) -> PidJsonGuard {
-    let dir = dirs::home_dir().unwrap().join(".claude/sessions");
+/// The test must run with `CLAUDE_HOME` set to a temporary folder.
+fn write_fake_pid_json(pid: u32, session_id: &str) {
+    let dir = std::path::PathBuf::from(std::env::var_os("CLAUDE_HOME").unwrap()).join("sessions");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{pid}.json"));
     let json = serde_json::json!({
@@ -68,14 +72,6 @@ fn write_fake_pid_json(pid: u32, session_id: &str) -> PidJsonGuard {
         "entrypoint": "cli"
     });
     std::fs::write(&path, json.to_string()).unwrap();
-    PidJsonGuard(path)
-}
-
-struct PidJsonGuard(std::path::PathBuf);
-impl Drop for PidJsonGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 // ============================================================================
@@ -84,6 +80,12 @@ impl Drop for PidJsonGuard {
 
 #[tokio::test]
 async fn test_create_session_success() {
+    if let Some(mut command) = test_env::command() {
+        let fixture = tempfile::tempdir().unwrap();
+        command.env("CLAUDE_HOME", fixture.path());
+        test_env::run(command);
+        return;
+    }
     let mock = MockTmux::new();
     let db = test_db().await;
     let mut state = crate::state::AppState::new(db);
@@ -95,12 +97,12 @@ async fn test_create_session_success() {
     // Pre-write the pid.json that the poll loop will find.
     // MockTmux auto-assigns PIDs starting at 900_000.
     let fake_uuid = "test-uuid-create-success";
-    let _cleanup = write_fake_pid_json(900_000, fake_uuid);
+    write_fake_pid_json(900_000, fake_uuid);
 
     let app = Router::new().nest("/api", router()).with_state(state);
 
     let payload = serde_json::json!({
-        "projectDir": "/tmp",
+        "projectDir": std::env::temp_dir(),
         "args": ["--verbose"]
     });
 
@@ -121,6 +123,12 @@ async fn test_create_session_success() {
 
 #[tokio::test]
 async fn test_create_session_minimal_request() {
+    if let Some(mut command) = test_env::command() {
+        let fixture = tempfile::tempdir().unwrap();
+        command.env("CLAUDE_HOME", fixture.path());
+        test_env::run(command);
+        return;
+    }
     let mock = MockTmux::with_starting_pid(901_000);
     let db = test_db().await;
     let mut state = crate::state::AppState::new(db);
@@ -130,7 +138,7 @@ async fn test_create_session_minimal_request() {
     }
 
     let fake_uuid = "test-uuid-minimal";
-    let _cleanup = write_fake_pid_json(901_000, fake_uuid);
+    write_fake_pid_json(901_000, fake_uuid);
 
     let app = Router::new().nest("/api", router()).with_state(state);
 
@@ -278,12 +286,14 @@ async fn test_create_session_rejects_relative_project_dir() {
 async fn test_create_session_rejects_nonexistent_project_dir() {
     let mock = MockTmux::new();
     let app = build_app(test_db().await, mock);
+    let missing = tempfile::tempdir().unwrap().path().join("missing");
+    let payload = serde_json::json!({ "projectDir": missing });
 
     let (status, resp) = do_request(
         app,
         Method::POST,
         "/api/cli-sessions",
-        Some(r#"{"projectDir":"/nonexistent/path/that/does/not/exist"}"#),
+        Some(&payload.to_string()),
     )
     .await;
 
