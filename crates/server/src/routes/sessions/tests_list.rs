@@ -595,6 +595,22 @@ async fn archived_session_is_listed() {
 }
 
 #[tokio::test]
+async fn archived_sessions_are_searchable() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let (fx, _file) = seed_archivable(&root).await;
+    do_post(&fx, "/api/sessions/sess-1/archive").await;
+
+    for (flag, total) in [("&show_archived=true", 1), ("", 0)] {
+        let uri = format!("/api/sessions?q=needle{flag}");
+        let (_, body) = do_get(fx.app(), &uri).await;
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["total"], total, "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn unarchive_never_overwrites() {
     let Some(root) = isolated_project_root() else {
         return;

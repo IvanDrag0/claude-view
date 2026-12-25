@@ -44,6 +44,7 @@ pub mod session_catalog;
 pub mod session_files;
 pub mod session_index;
 pub mod session_stats;
+pub mod session_stats_cache;
 pub mod settings_files;
 pub mod subagent;
 pub mod tail;

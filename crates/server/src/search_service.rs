@@ -1,6 +1,6 @@
 //! Session search service.
 //!
-//! Both `/api/search` and `/api/sessions?q=` call `execute_search()` with
+//! Both `/api/search` and `/api/sessions?q=` end in `search_files()` with
 //! the same `SearchFilters`. Search itself runs over raw JSONL files via
 //! ripgrep-core; SQLite is used only to pre-filter candidate session IDs.
 
@@ -116,14 +116,28 @@ fn newest_sessions(mut files: Vec<JsonlFile>, limit: usize, offset: usize) -> Se
     }
 }
 
-/// The ONE search function. Every search entry point calls this.
+/// Search the sessions that are not in the archive folder.
 pub async fn execute_search(
+    state: &Arc<AppState>,
+    query: &str,
+    filters: SearchFilters,
+    limit: usize,
+    offset: usize,
+    skip_snippets: bool,
+) -> Result<SearchResponse, ApiError> {
+    search_files(state, query, filters, limit, offset, skip_snippets, false).await
+}
+
+/// The ONE search function, behind every search entry point.
+/// With `include_archive`, it reads the archive folder too.
+pub(crate) async fn search_files(
     state: &Arc<AppState>,
     query: &str,
     mut filters: SearchFilters,
     limit: usize,
     offset: usize,
     skip_snippets: bool,
+    include_archive: bool,
 ) -> Result<SearchResponse, ApiError> {
     // 1. Add the filters typed in the query to the ones the caller chose.
     let text = take_filters(query, &mut filters);
@@ -142,14 +156,15 @@ pub async fn execute_search(
     };
 
     // 3. Collect JSONL files (narrowed by session IDs when filtered).
-    let jsonl_files =
-        tokio::task::spawn_blocking(move || collect_jsonl_files(session_ids.as_ref()))
-            .await
-            .map_err(|e| ApiError::Internal(format!("File collection join: {e}")))?
-            .unwrap_or_else(|e| {
-                tracing::warn!("Failed to collect JSONL files: {e}");
-                vec![]
-            });
+    let jsonl_files = tokio::task::spawn_blocking(move || {
+        collect_jsonl_files(session_ids.as_ref(), include_archive)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("File collection join: {e}")))?
+    .unwrap_or_else(|e| {
+        tracing::warn!("Failed to collect JSONL files: {e}");
+        vec![]
+    });
 
     // 4. Run grep search in spawn_blocking.
     let start = std::time::Instant::now();

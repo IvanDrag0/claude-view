@@ -3,8 +3,8 @@
 //! Reads a session's JSONL file and computes all metrics that v1 stored
 //! in the SQLite mirror. Called by v2 route handlers on each request.
 //!
-//! Performance: Benchmarked at 0.28ms for p95 session (813KB). This is
-//! fast enough for on-demand reads — no caching layer needed yet.
+//! Performance: Benchmarked at 0.28ms for p95 session (813KB). To read many
+//! sessions at once, go through `session_stats_cache`.
 //!
 //! Key design choice: one assistant message spans several JSONL lines,
 //! each with its own content blocks and a copy of the message's usage. We

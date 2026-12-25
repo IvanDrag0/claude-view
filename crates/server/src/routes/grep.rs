@@ -1,6 +1,7 @@
 //! JSONL file collection utility for search.
 //!
-//! Scans `~/.claude/projects/` for session JSONL files.
+//! Scans `~/.claude/projects/`, and the archive folder on request, for session
+//! JSONL files.
 //! Used by `search_service::execute_search()` for session search.
 
 use std::collections::HashSet;
@@ -12,13 +13,19 @@ use crate::error::ApiError;
 
 /// Scan ~/.claude/projects/ for all JSONL session files.
 /// Optionally keep only the given session IDs.
+/// With `include_archive`, scan the archive folder too.
 ///
 /// Used by `search_service::execute_search()`.
 pub fn collect_jsonl_files(
     session_ids: Option<&HashSet<String>>,
+    include_archive: bool,
 ) -> Result<Vec<JsonlFile>, ApiError> {
-    let projects_dirs =
+    let mut projects_dirs =
         claude_projects_dirs().map_err(|e| ApiError::Internal(format!("Projects dir: {e}")))?;
+
+    if include_archive {
+        projects_dirs.push(claude_view_core::paths::archive_dir());
+    }
 
     let mut files: Vec<JsonlFile> = Vec::new();
 
