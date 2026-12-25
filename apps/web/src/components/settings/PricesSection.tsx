@@ -10,6 +10,7 @@ export function PricesSection() {
 
   return (
     <SettingsSection icon={<DollarSign className="w-4 h-4" />} title="Prices">
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: AppleToggle renders the button this labels */}
       <label className="flex items-center justify-between text-sm text-gray-700 dark:text-gray-300">
         Show prices
         <AppleToggle checked={showPrices} onChange={() => setShowPrices(!showPrices)} />
