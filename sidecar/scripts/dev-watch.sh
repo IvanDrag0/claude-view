@@ -40,7 +40,8 @@ MAX_CONSECUTIVE_FAILURES=3
 
 # Start the node --watch process in the background. It handles its own
 # file-watch + restart-on-change behaviour; we only supervise liveness.
-node --import tsx --watch src/index.ts &
+# The full path tells scripts/dev-cleanup.sh which checkout this sidecar belongs to.
+node --import tsx --watch "$SIDECAR_DIR/src/index.ts" &
 NODE_PID=$!
 
 # Forward signals so parent can cleanly terminate us + the child.

@@ -28,45 +28,35 @@ WINDOWS=0
 case "$(uname -s)" in MINGW* | MSYS*) WINDOWS=1 ;; esac
 
 # Prints the PID that stops the dev process $1, or nothing when it is none of this checkout's.
-# A release claude-view.exe is not a dev process: it is the user's own app.
+# The path of the program or script it runs names the checkout. A release claude-view.exe is not
+# a dev process: it is the user's own app.
 windows_dev_process() {
-  local cwd pid
-  # Windows shows a process's working folder nowhere but in that process's memory.
+  local path pid
   # shellcheck disable=SC2016
-  { read -r cwd && read -r pid; } < <(OWNER="$1" powershell.exe -NoProfile -Command '
-    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$env:OWNER"
-    if ("$($owner.ExecutablePath) $($owner.CommandLine)" -notmatch "\\debug\\claude-view\.exe|src/index\.ts|\\vite\.js") { exit }
-
-    Add-Type -Namespace Dev -Name Native -MemberDefinition @"
-      [DllImport("ntdll")] public static extern int NtQueryInformationProcess(IntPtr p, int kind, byte[] data, int size, IntPtr read);
-      [DllImport("kernel32")] public static extern bool ReadProcessMemory(IntPtr p, IntPtr from, byte[] data, IntPtr size, IntPtr read);
-"@
-    $handle = (Get-Process -Id $env:OWNER).Handle
-    function Read-Memory([long]$from, [int]$size) {
-      $data = [byte[]]::new($size)
-      [void][Dev.Native]::ReadProcessMemory($handle, $from, $data, $size, 0)
-      , $data
-    }
-    $basic = [byte[]]::new(48)
-    [void][Dev.Native]::NtQueryInformationProcess($handle, 0, $basic, 48, 0)
-    $parameters = [BitConverter]::ToInt64((Read-Memory ([BitConverter]::ToInt64($basic, 8) + 0x20) 8), 0)
-    $folder = Read-Memory ($parameters + 0x38) 16
+  { read -r path && read -r pid; } < <(OWNER="$1" powershell.exe -NoProfile -Command '
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    [Text.Encoding]::Unicode.GetString((Read-Memory ([BitConverter]::ToInt64($folder, 8)) ([BitConverter]::ToUInt16($folder, 0))))
+    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$env:OWNER"
+    $script = "[\\/]vite\.js|[\\/]sidecar[\\/]src[\\/]index\.ts"
+    if ($owner.ExecutablePath -match "\\debug\\claude-view\.exe$") { $owner.ExecutablePath }
+    elseif ($owner.CommandLine -match "`"([^`"]+(?:$script))`"|(\S+(?:$script))(?:\s|$)") { "$($Matches[1])$($Matches[2])" }
+    else { exit }
 
     # The watcher of the sidecar would start it again.
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($owner.ParentProcessId)"
-    if ($parent.CommandLine -match "--watch src/index\.ts") { $parent.ProcessId } else { $owner.ProcessId }
+    if ($parent.CommandLine -match "--watch .*[\\/]sidecar[\\/]src[\\/]index\.ts") { $parent.ProcessId } else { $owner.ProcessId }
   ' | tr -d '\r') || return 0
-  if [ "$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" = "$(git -C "$ROOT" rev-parse --show-toplevel)" ]; then
+  path="$(cygpath -u "$path")"
+  if [ "$(git -C "${path%/*}" rev-parse --show-toplevel 2>/dev/null)" = "$(git -C "$ROOT" rev-parse --show-toplevel)" ]; then
     echo "$pid"
+  elif [ "${path##*/}" = claude-view.exe ]; then
+    echo "  • left PID $pid running: $path is not in this checkout" >&2
   fi
 }
 
 belongs_to_worktree() {
   local cwd owner
   if [ "$WINDOWS" -eq 1 ]; then
-    [ -n "$(windows_dev_process "$1")" ]
+    [ -n "$(windows_dev_process "$1" 2>/dev/null)" ]
     return
   fi
   cwd="$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
