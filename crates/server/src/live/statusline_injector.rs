@@ -8,9 +8,9 @@
 //!
 //! Since `statusLine` is a single slot (not an array like hooks), we wrap
 //! the user's existing command rather than replacing it:
-//!   - Read the user's current statusLine command (if any), save as "original"
+//!   - Read the user's current statusLine object (if any), save as "original"
 //!   - Write a wrapper script to ~/.claude-view/statusline-wrapper-<profile>.sh
-//!   - Set statusLine.command to the wrapper path
+//!   - Set statusLine.command to the wrapper path, keeping the other fields
 //!   - On cleanup: restore the original statusLine (or remove ours)
 //!
 //! The wrapper is per config dir, not shared: each dir has its own original
@@ -166,7 +166,7 @@ session_id=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
 
 /// Inject our statusline wrapper into ~/.claude/settings.json.
 ///
-/// Saves the user's current statusLine command (if any) as
+/// Saves the user's current statusLine object (if any) as
 /// `_claude_view_original_statusline` so it can be restored on cleanup.
 /// Writes the wrapper script to ~/.claude-view/statusline-wrapper.sh.
 /// Called at server startup alongside hook_registrar::register().
@@ -218,23 +218,16 @@ fn register_at(settings_path: &Path, wrapper_path: &Path, port: u16) {
         return;
     }
 
-    // Capture the user's existing statusLine command (if any)
-    let original_command = settings
+    // Capture the user's existing statusLine (if any)
+    let original = settings
         .get("statusLine")
-        .and_then(|s| s.get("command"))
-        .and_then(|c| c.as_str())
-        .map(|s| s.to_string());
-
-    // Save original so cleanup can restore it
-    if let Some(ref orig) = original_command {
-        settings["_claude_view_original_statusline"] = serde_json::json!(orig);
-    } else {
-        // Explicitly record that there was no original, so cleanup removes statusLine entirely
-        settings["_claude_view_original_statusline"] = serde_json::Value::Null;
-    }
+        .filter(|s| s.is_object())
+        .cloned()
+        .unwrap_or_default();
+    let original_command = original.get("command").and_then(|c| c.as_str());
 
     // Write the wrapper script
-    let script_content = build_wrapper_script(port, original_command.as_deref());
+    let script_content = build_wrapper_script(port, original_command);
 
     if let Some(parent) = wrapper_path.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
@@ -254,11 +247,14 @@ fn register_at(settings_path: &Path, wrapper_path: &Path, port: u16) {
         let _ = std::fs::set_permissions(wrapper_path, std::fs::Permissions::from_mode(0o755));
     }
 
-    // Point statusLine at our wrapper
-    settings["statusLine"] = serde_json::json!({
-        "type": "command",
-        "command": wrapper_command(wrapper_path),
-    });
+    // Point statusLine at our wrapper, keeping the user's other fields
+    let mut status_line = original.clone();
+    status_line["type"] = "command".into();
+    status_line["command"] = wrapper_command(wrapper_path).into();
+    settings["statusLine"] = status_line;
+
+    // Save original so cleanup can restore it (null: there was none, so cleanup removes statusLine)
+    settings["_claude_view_original_statusline"] = original.clone();
 
     // Validate + write atomically
     let Ok(content) = serde_json::to_string_pretty(&settings) else {
@@ -350,6 +346,8 @@ fn cleanup_at(settings_path: &Path, wrapper_path: &Path) {
         .unwrap_or(serde_json::Value::Null);
 
     match original {
+        serde_json::Value::Object(_) => settings["statusLine"] = original,
+        // Older versions saved only the command
         serde_json::Value::String(cmd) => {
             settings["statusLine"] = serde_json::json!({
                 "type": "command",
@@ -549,6 +547,25 @@ mod config_safety_regressions {
                 .unwrap()
                 .starts_with("printf"));
         }
+    }
+    #[test]
+    fn status_line_fields_survive() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("settings.json");
+        let wrapper = temp.path().join("statusline-wrapper.sh");
+        let read = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap()
+        };
+        let original = serde_json::json!({"statusLine": {"type": "command", "command": "printf hi",
+            "padding": 2, "refreshInterval": 5, "hideVimModeIndicator": true}});
+        std::fs::write(&file, original.to_string()).unwrap();
+        register_at(&file, &wrapper, 9);
+        let mut running = read()["statusLine"].clone();
+        assert!(is_our_command(running["command"].as_str().unwrap()));
+        running["command"] = "printf hi".into();
+        assert_eq!(running, original["statusLine"]);
+        cleanup_at(&file, &wrapper);
+        assert_eq!(read(), original);
     }
     #[test]
     fn invalid_settings_are_never_replaced() {
