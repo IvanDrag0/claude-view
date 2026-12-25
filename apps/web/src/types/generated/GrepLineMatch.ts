@@ -5,6 +5,9 @@
  */
 export type GrepLineMatch = {
   lineNumber: number
+  /**
+   * The part of the line around the match.
+   */
   content: string
   matchStart: number
   matchEnd: number

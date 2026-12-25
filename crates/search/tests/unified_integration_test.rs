@@ -1,5 +1,5 @@
 use claude_view_search::unified::{unified_search, SearchEngine, UnifiedSearchOptions};
-use claude_view_search::JsonlFile;
+use claude_view_search::{JsonlFile, SearchResponse};
 use std::fs;
 use tempfile::TempDir;
 
@@ -103,4 +103,62 @@ fn test_grep_sorted_by_recency() {
     assert_eq!(result.response.sessions.len(), 2);
     assert_eq!(result.response.sessions[0].session_id, "s-new");
     assert_eq!(result.response.sessions[1].session_id, "s-old");
+}
+
+fn search(files: &[JsonlFile], query: &str, limit: usize) -> SearchResponse {
+    let opts = UnifiedSearchOptions {
+        query: query.to_string(),
+        scope: None,
+        limit,
+        offset: 0,
+        skip_snippets: false,
+    };
+    unified_search(files, &opts).unwrap().response
+}
+
+#[test]
+fn common_word_returns_newest_sessions() {
+    let tmp = TempDir::new().unwrap();
+    let content = "{\"content\":\"deploy\"}\n".repeat(4);
+    let files: Vec<JsonlFile> = (0..300)
+        .map(|i| make_jsonl_file(tmp.path(), &format!("s{i:03}"), &content, 1710000000 + i))
+        .collect();
+
+    for _ in 0..5 {
+        let response = search(&files, "deploy", 5);
+        let ids: Vec<&str> = response
+            .sessions
+            .iter()
+            .map(|s| s.session_id.as_str())
+            .collect();
+        assert_eq!(ids, ["s299", "s298", "s297", "s296", "s295"]);
+        assert_eq!(response.total_sessions, 300);
+        assert_eq!(response.total_matches, 1200);
+    }
+}
+
+#[test]
+fn finds_windows_path_and_quoted_phrase() {
+    let tmp = TempDir::new().unwrap();
+    let line = r#"{"content":"open C:\\Work\\me and say \"hello world\" now"}"#;
+    let files = [make_jsonl_file(tmp.path(), "s1", line, 1710000000)];
+
+    for query in [r"C:\Work\me", r#"say "hello world""#] {
+        assert_eq!(search(&files, query, 5).total_sessions, 1, "query: {query}");
+    }
+}
+
+#[test]
+fn snippet_shows_the_match() {
+    let tmp = TempDir::new().unwrap();
+    // Multi-byte text around the match: the cut must fall on character boundaries.
+    let filler = "\u{e9}".repeat(1000);
+    let line = format!("{{\"content\":\"{filler}needle{filler}\"}}\n");
+    let files = [make_jsonl_file(tmp.path(), "s1", &line, 1710000000)];
+
+    let snippet = &search(&files, "needle", 5).sessions[0].top_match.snippet;
+    assert!(
+        snippet.contains("\u{e9}<mark>needle</mark>\u{e9}"),
+        "got: {snippet}"
+    );
 }

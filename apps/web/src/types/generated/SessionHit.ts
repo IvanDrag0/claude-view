@@ -25,7 +25,7 @@ export type SessionHit = {
    */
   topMatch: MatchHit
   /**
-   * All matches in this session (for expanded view).
+   * The first matches in this session (for expanded view); `match_count` counts all.
    */
   matches: Array<MatchHit>
   /**

@@ -30,6 +30,8 @@ pub struct GrepSessionHit {
     pub project_path: String,
     #[ts(type = "number")]
     pub modified_at: i64,
+    /// Every matching line, including those left out of `matches`.
+    pub match_count: usize,
     pub matches: Vec<GrepLineMatch>,
 }
 
@@ -42,6 +44,7 @@ pub struct GrepSessionHit {
 )]
 pub struct GrepLineMatch {
     pub line_number: usize,
+    /// The part of the line around the match.
     pub content: String,
     pub match_start: usize,
     pub match_end: usize,

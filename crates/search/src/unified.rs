@@ -7,6 +7,9 @@
 use crate::grep::{grep_files, GrepOptions, JsonlFile};
 use crate::types::{MatchHit, SearchResponse, SessionHit};
 
+/// Matching lines returned per session; the rest are only counted.
+const MATCHES_PER_SESSION: usize = 20;
+
 /// Which engine produced the search results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchEngine {
@@ -62,64 +65,50 @@ pub fn unified_search(
 
     if !jsonl_files.is_empty() {
         let grep_opts = GrepOptions {
-            pattern: regex_escape_for_literal(&opts.query),
+            pattern: regex_escape_for_literal(&json_escape(&opts.query)),
             case_sensitive: false,
             whole_word: false,
-            limit: opts
-                .limit
-                .saturating_add(opts.offset)
-                .saturating_mul(10)
-                .min(100_000),
+            matches_per_session: if opts.skip_snippets {
+                0
+            } else {
+                MATCHES_PER_SESSION
+            },
         };
 
         let grep_resp = grep_files(jsonl_files, &grep_opts)?;
-        let mut sessions: Vec<SessionHit> = grep_resp
+        let sessions: Vec<SessionHit> = grep_resp
             .results
             .into_iter()
+            .skip(opts.offset)
+            .take(opts.limit)
             .map(|hit| {
-                let match_count = hit.matches.len();
-                let top_match = if opts.skip_snippets {
-                    MatchHit {
-                        role: "unknown".to_string(),
-                        turn_number: 0,
-                        snippet: String::new(),
-                        timestamp: hit.modified_at,
-                    }
-                } else {
-                    hit.matches
-                        .first()
-                        .map(|m| MatchHit {
-                            role: "unknown".to_string(),
-                            turn_number: 0,
-                            snippet: truncate_and_highlight(&m.content, m.match_start, m.match_end),
-                            timestamp: hit.modified_at,
-                        })
-                        .unwrap_or_else(|| MatchHit {
-                            role: "unknown".to_string(),
-                            turn_number: 0,
-                            snippet: String::new(),
-                            timestamp: 0,
-                        })
+                let to_match_hit = |snippet: String| MatchHit {
+                    role: "unknown".to_string(),
+                    turn_number: 0,
+                    snippet,
+                    timestamp: hit.modified_at,
                 };
-                let matches: Vec<MatchHit> = if opts.skip_snippets {
-                    Vec::new()
-                } else {
-                    hit.matches
-                        .iter()
-                        .map(|m| MatchHit {
-                            role: "unknown".to_string(),
-                            turn_number: 0,
-                            snippet: truncate_and_highlight(&m.content, m.match_start, m.match_end),
-                            timestamp: hit.modified_at,
-                        })
-                        .collect()
-                };
+                let matches: Vec<MatchHit> = hit
+                    .matches
+                    .iter()
+                    .map(|m| {
+                        to_match_hit(truncate_and_highlight(
+                            &m.content,
+                            m.match_start,
+                            m.match_end,
+                        ))
+                    })
+                    .collect();
+                let top_match = matches
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| to_match_hit(String::new()));
                 SessionHit {
                     session_id: hit.session_id,
                     project: hit.project,
                     branch: None,
                     modified_at: hit.modified_at,
-                    match_count,
+                    match_count: hit.match_count,
                     best_score: 0.0,
                     top_match,
                     matches,
@@ -128,20 +117,11 @@ pub fn unified_search(
             })
             .collect();
 
-        sessions.sort_by_key(|row| std::cmp::Reverse(row.modified_at));
-        let total_sessions = sessions.len();
-        let total_matches: usize = sessions.iter().map(|s| s.match_count).sum();
-        let sessions = sessions
-            .into_iter()
-            .skip(opts.offset)
-            .take(opts.limit)
-            .collect();
-
         return Ok(UnifiedSearchResult {
             response: SearchResponse {
                 query: opts.query.clone(),
-                total_sessions,
-                total_matches,
+                total_sessions: grep_resp.total_sessions,
+                total_matches: grep_resp.total_matches,
                 elapsed_ms: 0.0,
                 sessions,
             },
@@ -159,6 +139,16 @@ pub fn unified_search(
         },
         engine: SearchEngine::Grep,
     })
+}
+
+/// Write the typed text the way it stands inside a JSON string, without the outer quotes.
+fn json_escape(input: &str) -> String {
+    input
+        .replace('\\', r"\\")
+        .replace('"', r#"\""#)
+        .replace('\n', r"\n")
+        .replace('\r', r"\r")
+        .replace('\t', r"\t")
 }
 
 /// Escape regex metacharacters for literal grep search.

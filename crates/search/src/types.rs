@@ -35,7 +35,7 @@ pub struct SessionHit {
     pub best_score: f32,
     /// The single best-scoring match (for collapsed view).
     pub top_match: MatchHit,
-    /// All matches in this session (for expanded view).
+    /// The first matches in this session (for expanded view); `match_count` counts all.
     pub matches: Vec<MatchHit>,
     /// Which search engines contributed to this session's results.
     /// Session search currently returns ["grep"].
