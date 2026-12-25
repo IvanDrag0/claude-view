@@ -75,7 +75,8 @@ fn mapped_state(file: &ActiveSession) -> Option<AgentState> {
             "thinking",
             "Working...".to_string(),
         ),
-        ("idle", _) => (
+        // "shell": the turn is over and a background command still runs.
+        ("idle" | "shell", _) => (
             AgentStateGroup::NeedsYou,
             "idle",
             "Waiting for your next prompt".to_string(),

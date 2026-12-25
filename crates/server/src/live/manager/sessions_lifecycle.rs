@@ -277,15 +277,18 @@ mod tests {
 
     #[tokio::test]
     async fn status_file_ends_working_state() {
-        let session = session_after_file(AgentStateGroup::Autonomous, "acting", "idle").await;
+        for file_status in ["idle", "shell"] {
+            let session =
+                session_after_file(AgentStateGroup::Autonomous, "acting", file_status).await;
 
-        assert_eq!(session.status, SessionStatus::Paused);
-        assert_eq!(session.hook.agent_state.group, AgentStateGroup::NeedsYou);
-        assert_eq!(session.hook.agent_state.state, "idle");
-        assert_eq!(
-            session.hook.agent_state.label,
-            "Waiting for your next prompt"
-        );
+            assert_eq!(session.status, SessionStatus::Paused);
+            assert_eq!(session.hook.agent_state.group, AgentStateGroup::NeedsYou);
+            assert_eq!(session.hook.agent_state.state, "idle");
+            assert_eq!(
+                session.hook.agent_state.label,
+                "Waiting for your next prompt"
+            );
+        }
     }
 
     #[tokio::test]

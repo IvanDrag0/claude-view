@@ -90,7 +90,7 @@ The system has three signal sources with strict separation of concerns:
 | Source | Role | Latency | What it provides |
 |--------|------|---------|-----------------|
 | **Hooks** | **Detailed state** | ~0ms (synchronous) | Agent state transitions with the tool or question behind them: every hook maps to exactly one AgentState. |
-| **Session file** | **State correction** | On change, and every 30s | `~/.claude/sessions/{pid}.json` holds `status` (`busy`, `waiting`, `idle`), `statusUpdatedAt` and `waitingFor`. Ends states no hook ends, such as after Esc. |
+| **Session file** | **State correction** | On change, and every 30s | `~/.claude/sessions/{pid}.json` holds `status` (`busy`, `waiting`, `idle`, or `shell`: idle while a background command runs), `statusUpdatedAt` and `waitingFor`. Ends states no hook ends, such as after Esc. |
 | **JSONL** | **Metadata-only enrichment** | 2-30s (file watcher) | Token counts, cost, context window fill, model ID, git branch, sub-agent details, task/todo progress items. JSONL never touches `agent_state` or `status`. |
 
 **Key principle:** The newer of hook and session file decides the state (section 3.6). JSONL only enriches metadata. `session.status` is always derived from `session.agent_state`.
