@@ -1,6 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { resolveSessionModel, useAvailableModels } from '../../hooks/use-models'
+import { formatModelName } from '../../lib/format-model'
 import type { CostEstimate } from '../../types/control'
 import { DialogContent, DialogOverlay } from '../ui/CenteredDialog'
 
@@ -11,27 +13,28 @@ interface ResumePreFlightProps {
   onResume: (sessionId: string) => void
 }
 
-/** Current-gen models offered in the selector. Users can always switch model on resume. */
-const MODEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-  { value: 'claude-opus-4-6', label: 'Opus 4.6' },
-  { value: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5' },
-  { value: 'claude-sonnet-4-5-20250929', label: 'Sonnet 4.5' },
-  { value: 'claude-opus-4-5-20251101', label: 'Opus 4.5' },
-  { value: 'claude-sonnet-4-20250514', label: 'Sonnet 4' },
-  { value: 'claude-opus-4-20250514', label: 'Opus 4' },
-]
+/** Mounted only once the estimate is in, so a closed dialog loads no models. */
+function ModelSelect({ model, onChange }: { model: string; onChange: (model: string) => void }) {
+  const { options } = useAvailableModels()
+  const selected = resolveSessionModel(model, options) ?? model
 
-/** Turn a raw model ID into a display label (e.g. "claude-opus-4-6" → "Opus 4.6"). */
-function modelLabel(id: string): string {
-  const found = MODEL_OPTIONS.find((o) => o.value === id)
-  if (found) return found.label
-  // Fallback: strip "claude-" prefix and date suffix, title-case the rest
-  return id
-    .replace(/^claude-/, '')
-    .replace(/-\d{8}$/, '')
-    .replace(/-/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
+  return (
+    <select
+      id="model-select"
+      value={selected}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+    >
+      {!options.some((o) => o.id === selected) && (
+        <option value={model}>{formatModelName(model)} (session)</option>
+      )}
+      {options.map((opt) => (
+        <option key={opt.id} value={opt.id}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  )
 }
 
 export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: ResumePreFlightProps) {
@@ -71,15 +74,7 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
     }
   }, [estimate.data, model])
 
-  // Build options: static list + session's model if not already present
-  const options = MODEL_OPTIONS.some((o) => o.value === (model ?? ''))
-    ? MODEL_OPTIONS
-    : model
-      ? [{ value: model, label: `${modelLabel(model)} (session)` }, ...MODEL_OPTIONS]
-      : MODEL_OPTIONS
-
   const data = estimate.data
-  const selectValue = model ?? ''
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -177,18 +172,7 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
                 >
                   Model
                 </label>
-                <select
-                  id="model-select"
-                  value={selectValue}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  {options.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <ModelSelect model={model ?? data.model} onChange={setModel} />
               </div>
             </div>
           )}

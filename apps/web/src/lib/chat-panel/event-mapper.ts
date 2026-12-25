@@ -73,6 +73,8 @@ export function mapWsEvent(raw: Record<string, unknown>): RawEvent | null {
 
     case 'session_status':
       if (raw.status === 'compacting') return { type: 'SESSION_COMPACTING' }
+      if (raw.permissionMode)
+        return { type: 'SERVER_MODE_CONFIRMED', mode: raw.permissionMode as string }
       if (raw.status === null) return { type: 'COMPACT_DONE' }
       return null
 
@@ -98,7 +100,7 @@ export function mapWsEvent(raw: Record<string, unknown>): RawEvent | null {
       return {
         type: 'SERVER_MODE_REJECTED',
         mode: raw.mode as string,
-        reason: raw.reason as string | undefined,
+        reason: (raw.reason ?? raw.error) as string | undefined,
       }
 
     case 'query_result': {

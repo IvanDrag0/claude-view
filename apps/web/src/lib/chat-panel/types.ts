@@ -103,6 +103,8 @@ export interface ChatPanelStore {
   panel: PanelState
   outbox: OutboxState
   meta: SessionMeta | null
+  /** Mode the sidecar last confirmed for the running session; absent when none runs. */
+  permissionMode?: string
   /** Decoded project path for the current session — threaded through from LiveSession
    *  or sidebar data so the sidecar can pass the correct `cwd` to the SDK on resume/fork. */
   projectPath: string | null
@@ -133,7 +135,7 @@ export type RawEvent =
   // User actions (E-B1: localId at call site for StrictMode safety)
   | { type: 'SEND_MESSAGE'; text: string; localId: string; model?: string; permissionMode?: string }
   | { type: 'FORK_SESSION'; message?: string }
-  | { type: 'TAKEOVER_CLI' }
+  | { type: 'TAKEOVER_CLI'; model?: string }
   | { type: 'RESUME_WITH_OPTIONS'; permissionMode?: string; model?: string }
   | {
       type: 'RESPOND_PERMISSION'
@@ -236,7 +238,7 @@ export type Command =
       message?: string
       projectPath?: string
     }
-  | { cmd: 'POST_FORK'; sessionId: string; message?: string; projectPath?: string }
+  | { cmd: 'POST_FORK'; sessionId: string; model?: string; message?: string; projectPath?: string }
   | { cmd: 'OPEN_SIDECAR_WS'; sessionId: string }
   | { cmd: 'CLOSE_SIDECAR_WS' }
   | { cmd: 'OPEN_TERMINAL_WS'; sessionId: string }

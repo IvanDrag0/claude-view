@@ -289,6 +289,17 @@ describe('resume initialization regression', () => {
     expect(capturedOptions?.resume).toBe(forkId)
   })
 
+  it('fork without a model uses the default', async () => {
+    mockExistsSync.mockReturnValue(true)
+    mockGetSessionInfo.mockResolvedValue(undefined)
+    await forkControlSession(
+      { sessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', projectPath: '/test' },
+      new SessionRegistry(),
+    )
+    expect(capturedOptions?.resume).toBe(forkId)
+    expect(capturedOptions).not.toHaveProperty('model')
+  })
+
   it('never reuses a closing session during delayed registry cleanup', async () => {
     mockExistsSync.mockReturnValue(true)
     mockGetSessionInfo.mockResolvedValue(undefined)

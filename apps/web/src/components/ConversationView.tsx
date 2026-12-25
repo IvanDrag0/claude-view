@@ -107,9 +107,9 @@ export function ConversationView() {
   // Model selection for resume (persisted in localStorage)
   const [resumeModel, setResumeModel] = useState<string>(() => {
     try {
-      return localStorage.getItem('claude-view:last-model') ?? 'claude-sonnet-4-20250514'
+      return localStorage.getItem('claude-view:last-model') ?? 'sonnet'
     } catch {
-      return 'claude-sonnet-4-20250514'
+      return 'sonnet'
     }
   })
   const handleResumeModelChange = useCallback((model: string) => {

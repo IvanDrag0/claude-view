@@ -100,6 +100,9 @@ export function handleWebSocket(ws: WebSocket, controlId: string, registry: Sess
     ws.send(JSON.stringify({ type: 'control_ready' }))
   }
 
+  // The cached session_init can predate a mode change.
+  ws.send(JSON.stringify({ type: 'mode_changed', mode: session.permissionMode }))
+
   // 2. Send session_status
   ws.send(
     JSON.stringify({

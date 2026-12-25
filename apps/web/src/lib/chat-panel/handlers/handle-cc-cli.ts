@@ -32,6 +32,7 @@ export function handleCcCli(store: ChatPanelStore, event: RawEvent): TransitionR
           {
             cmd: 'POST_FORK',
             sessionId: p.sessionId,
+            model: event.model,
             projectPath: store.projectPath ?? undefined,
           },
         ],

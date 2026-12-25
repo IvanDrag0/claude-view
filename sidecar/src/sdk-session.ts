@@ -29,7 +29,7 @@ import { StreamAccumulator } from './stream-accumulator.js'
 
 function buildQueryOptions(
   opts: {
-    model: string
+    model?: string
     permissionMode?: string
     allowedTools?: string[]
     disallowedTools?: string[]
@@ -43,7 +43,7 @@ function buildQueryOptions(
   return {
     pathToClaudeCodeExecutable: findClaudeExecutable(),
     settingSources: ['user', 'project'],
-    model: opts.model,
+    ...(opts.model ? { model: opts.model } : {}),
     // Always allow bypassPermissions so setPermissionMode() can switch to it mid-session.
     // Per SDK docs, setPermissionMode("bypassPermissions") is a valid dynamic change.
     allowDangerouslySkipPermissions: true,
@@ -68,8 +68,8 @@ function buildQueryOptions(
 // Differences are expressed via SessionSetupOpts — no ad-hoc per-type logic.
 
 interface SessionSetupOpts {
-  /** Model to use. */
-  model: string
+  /** Model to use; absent means Claude Code's own default. */
+  model?: string
   /** Permission mode ('default', 'plan', 'bypassPermissions', etc.). */
   permissionMode?: string
   /** Allowed/disallowed tools — create-only, ignored for resume/fork. */
@@ -86,6 +86,9 @@ interface SessionSetupOpts {
 }
 
 function setupControlSession(opts: SessionSetupOpts, registry: SessionRegistry): ControlSession {
+  // Passed even when the caller names none: a mode from the user's settings would
+  // stay unknown here until the first prompt.
+  const permissionMode = opts.permissionMode ?? 'default'
   const controlId = crypto.randomUUID()
   const emitter = new EventEmitter()
   const permissions = new PermissionHandler()
@@ -112,7 +115,7 @@ function setupControlSession(opts: SessionSetupOpts, registry: SessionRegistry):
     options: buildQueryOptions(
       {
         model: opts.model,
-        permissionMode: opts.permissionMode,
+        permissionMode,
         allowedTools: opts.allowedTools,
         disallowedTools: opts.disallowedTools,
         projectPath: opts.projectPath,
@@ -138,7 +141,7 @@ function setupControlSession(opts: SessionSetupOpts, registry: SessionRegistry):
     startedAt: Date.now(),
     emitter,
     permissions,
-    permissionMode: opts.permissionMode ?? 'default',
+    permissionMode,
     wsClients: new Set(),
     lastSessionInit: null,
     accumulator: new StreamAccumulator(),
@@ -262,7 +265,7 @@ export async function resumeControlSession(
 
   return setupControlSession(
     {
-      model: req.model ?? 'claude-sonnet-4-20250514',
+      model: req.model,
       permissionMode: req.permissionMode,
       projectPath: resolvedPath,
       resume: req.sessionId,
@@ -282,7 +285,7 @@ export async function forkControlSession(
 
   return setupControlSession(
     {
-      model: req.model ?? 'claude-sonnet-4-20250514',
+      model: req.model,
       permissionMode: req.permissionMode,
       projectPath: resolvedPath,
       resume: fork.sessionId,
@@ -371,6 +374,7 @@ function updateSessionState(cs: ControlSession, event: ServerEvent): void {
   switch (event.type) {
     case 'session_init':
       cs.state = 'waiting_input'
+      cs.permissionMode = event.permissionMode
       break
     case 'assistant_text':
     case 'assistant_thinking':
@@ -395,6 +399,7 @@ function updateSessionState(cs: ControlSession, event: ServerEvent): void {
       cs.state = 'waiting_permission'
       break
     case 'session_status':
+      if (event.permissionMode) cs.permissionMode = event.permissionMode
       if (event.status === 'compacting') cs.state = 'compacting'
       else if (cs.state === 'compacting') cs.state = 'waiting_input'
       break
