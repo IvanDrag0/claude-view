@@ -35,7 +35,8 @@ if (!platformInfo) {
 
 // --- Cache paths ---
 
-const cacheDir = path.join(os.homedir(), '.cache', 'claude-view')
+// Not `claude-view`: the original author's launcher keeps its own program there.
+const cacheDir = path.join(os.homedir(), '.cache', 'ivandrag0-claude-view')
 const binDir = path.join(cacheDir, 'bin')
 const versionFile = path.join(cacheDir, 'version')
 const binaryPath = path.join(binDir, BINARY_NAME)

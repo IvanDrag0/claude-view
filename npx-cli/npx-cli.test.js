@@ -98,7 +98,7 @@ console.log('\nAll E2E tests passed.')
 // Only Windows locks the file of a running program.
 test('installs over a running copy', { skip: process.platform !== 'win32' }, async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-cli-test-'))
-  const cacheDir = path.join(home, '.cache', 'claude-view')
+  const cacheDir = path.join(home, '.cache', 'ivandrag0-claude-view')
   const program = path.join(cacheDir, 'bin', 'claude-view.exe')
   const page = path.join(cacheDir, 'bin', 'dist', 'index.html')
   const versionFile = path.join(cacheDir, 'version')
