@@ -53,7 +53,7 @@ interface ExtendedSessionInfo extends SessionInfo {
 }
 
 interface SessionCardProps {
-  session: ExtendedSessionInfo | null | undefined
+  session: (ExtendedSessionInfo & { archived?: boolean }) | null | undefined
   isSelected?: boolean
   isLive?: boolean
   projectDisplayName?: string | null
@@ -302,7 +302,7 @@ export function SessionCard({
                 onArchive(session.id)
               }}
               className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700"
-              title="Archive session"
+              title={session.archived ? 'Unarchive session' : 'Archive session'}
             >
               <Archive className="w-4 h-4 text-gray-500" />
             </button>
@@ -630,7 +630,7 @@ export function SessionCard({
             onSelect={() => onArchive?.(session.id)}
           >
             <Archive className="w-4 h-4" />
-            Archive session
+            {session.archived ? 'Unarchive session' : 'Archive session'}
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu.Portal>

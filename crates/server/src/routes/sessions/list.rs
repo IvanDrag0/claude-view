@@ -29,7 +29,9 @@ use crate::state::AppState;
 use super::enrichment::{fetch_enrichments, SessionEnrichment};
 use super::foreign;
 use super::helpers::build_session_info;
-use super::types::{SessionsListQuery, SessionsListResponse, VALID_FILTERS, VALID_SORTS};
+use super::types::{
+    SessionListItem, SessionsListQuery, SessionsListResponse, VALID_FILTERS, VALID_SORTS,
+};
 
 /// GET /api/sessions — list sessions with filter/sort/search.
 ///
@@ -104,6 +106,10 @@ pub async fn list_sessions(
     } else {
         Vec::new()
     };
+    let show_archived = query.show_archived.unwrap_or(false);
+    if include_claude && show_archived {
+        candidate_rows.extend(state.session_catalog.list_archived(&cat_filter));
+    }
 
     // 2. Optional text search via grep — intersect IDs with catalog.
     if let Some(q_trimmed) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -214,7 +220,7 @@ pub async fn list_sessions(
         .cloned()
         .collect();
     let branches_filter_active = !branches_filter_raw.is_empty();
-    let show_archived = query.show_archived.unwrap_or(false);
+    let archive_dir = claude_view_core::paths::archive_dir();
     let has_skills_param = query.has_skills;
     let min_files_param = query.min_files;
     let min_tokens_param = query.min_tokens;
@@ -226,7 +232,11 @@ pub async fn list_sessions(
             let enr = enrichment_map.get(&info.id).unwrap_or(&default_enrichment);
 
             // Archive mode: show_archived=true → only archived; false/None → exclude archived.
-            let is_archived = enr.archived_at.is_some();
+            // When a session also has a file in the archive folder, its flag belongs
+            // to that file and not to the newer copy in the projects folder.
+            let is_archived = std::path::Path::new(&info.file_path).starts_with(&archive_dir)
+                || (enr.archived_at.is_some()
+                    && state.session_catalog.get_archived(&info.id).is_none());
             if show_archived {
                 if !is_archived {
                     return false;
@@ -314,10 +324,14 @@ pub async fn list_sessions(
     }
 
     let total = sorted.len();
-    let sessions: Vec<SessionInfo> = sorted
+    let sessions: Vec<SessionListItem> = sorted
         .into_iter()
         .skip(offset as usize)
         .take(limit as usize)
+        .map(|info| SessionListItem {
+            info,
+            archived: show_archived,
+        })
         .collect();
     let has_more = (offset as usize + limit as usize) < total;
 

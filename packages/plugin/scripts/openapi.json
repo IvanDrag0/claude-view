@@ -3617,7 +3617,7 @@
         },
         "responses": {
           "200": {
-            "description": "Sessions archived in bulk",
+            "description": "Sessions archived in bulk; running ones are skipped",
             "content": {
               "application/json": {
                 "schema": {
@@ -3725,6 +3725,9 @@
           },
           "404": {
             "description": "Session not found"
+          },
+          "409": {
+            "description": "Session is still running"
           }
         }
       }
@@ -4217,6 +4220,9 @@
           },
           "404": {
             "description": "Session not found"
+          },
+          "409": {
+            "description": "A newer copy of the session exists"
           }
         }
       }
@@ -13401,6 +13407,25 @@
           }
         }
       },
+      "SessionListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "archived"
+            ],
+            "properties": {
+              "archived": {
+                "type": "boolean"
+              }
+            }
+          }
+        ],
+        "description": "A row of GET /api/sessions"
+      },
       "SessionResource": {
         "type": "object",
         "description": "Per-session resource snapshot (CPU + memory for the Claude process).",
@@ -13454,7 +13479,7 @@
           "sessions": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SessionInfo"
+              "$ref": "#/components/schemas/SessionListItem"
             }
           },
           "sort": {

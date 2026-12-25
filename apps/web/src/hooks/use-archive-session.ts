@@ -2,29 +2,49 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { TOAST_DURATION } from '../lib/notify'
 
+/** The server refused the move; the message is its reason, written for the user. */
+class ConflictError extends Error {}
+
+async function checkResponse(res: Response): Promise<void> {
+  if (res.ok) return
+  if (res.status === 409) {
+    const body: { details?: string } = await res.json()
+    if (body.details) throw new ConflictError(body.details)
+  }
+  throw new Error(`Request failed: ${res.status}`)
+}
+
+function toastError(error: Error, fallback: string) {
+  toast.error(error instanceof ConflictError ? error.message : fallback, {
+    duration: TOAST_DURATION.extended,
+  })
+}
+
 async function archiveSession(id: string): Promise<void> {
-  const res = await fetch(`/api/sessions/${id}/archive`, { method: 'POST' })
-  if (!res.ok) throw new Error(`Archive failed: ${res.status}`)
+  await checkResponse(await fetch(`/api/sessions/${id}/archive`, { method: 'POST' }))
 }
 
 async function unarchiveSession(id: string): Promise<void> {
-  const res = await fetch(`/api/sessions/${id}/unarchive`, { method: 'POST' })
-  if (!res.ok) throw new Error(`Unarchive failed: ${res.status}`)
+  await checkResponse(await fetch(`/api/sessions/${id}/unarchive`, { method: 'POST' }))
 }
 
-async function archiveSessionsBulk(ids: string[]): Promise<void> {
+/** Archive several sessions and return how many were archived; running ones are skipped. */
+async function archiveSessionsBulk(ids: string[]): Promise<number> {
   const res = await fetch('/api/sessions/archive', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),
   })
-  if (!res.ok) throw new Error(`Bulk archive failed: ${res.status}`)
+  await checkResponse(res)
+  const body: { archived_count: number } = await res.json()
+  return body.archived_count
 }
 
 function invalidateSessionCaches(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['sessions'] })
   qc.invalidateQueries({ queryKey: ['sessions-infinite'] })
   qc.invalidateQueries({ queryKey: ['recent-sessions'] })
+  qc.invalidateQueries({ queryKey: ['chat-sidebar-sessions'] })
 }
 
 export function useArchiveSession() {
@@ -42,7 +62,7 @@ export function useArchiveSession() {
         duration: TOAST_DURATION.standard,
       })
     },
-    onError: () => toast.error('Failed to archive session', { duration: TOAST_DURATION.extended }),
+    onError: (error) => toastError(error, 'Failed to archive session'),
   })
 
   const unarchiveMutation = useMutation({
@@ -51,21 +71,25 @@ export function useArchiveSession() {
       invalidateSessionCaches(qc)
       toast.success('Session restored')
     },
-    onError: () => toast.error('Failed to restore session', { duration: TOAST_DURATION.extended }),
+    onError: (error) => toastError(error, 'Failed to restore session'),
   })
 
   const bulkArchive = useMutation({
     mutationFn: archiveSessionsBulk,
-    onSuccess: (_data, ids) => {
+    onSuccess: (count, ids) => {
       invalidateSessionCaches(qc)
-      toast(`${ids.length} sessions archived`, {
+      const message =
+        count === ids.length
+          ? `${count} sessions archived`
+          : `${count} of ${ids.length} sessions archived. Close running sessions before archiving.`
+      toast(message, {
         action: {
           label: 'Undo',
           onClick: () => {
             Promise.all(ids.map(unarchiveSession))
               .then(() => {
                 invalidateSessionCaches(qc)
-                toast.success(`${ids.length} sessions restored`)
+                toast.success(`${count} sessions restored`)
               })
               .catch((error: unknown) => {
                 console.error('Failed to archive session:', error)

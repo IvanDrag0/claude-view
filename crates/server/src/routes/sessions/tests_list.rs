@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use axum::http::StatusCode;
+use tower::ServiceExt;
 
 use super::tests_common::*;
 
@@ -443,7 +444,9 @@ fn isolated_project_root() -> Option<std::path::PathBuf> {
     const ROOTS: &str = "CLAUDE_VIEW_PROJECT_ROOTS";
     if let Some(mut command) = test_env::command() {
         let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
         command.env(ROOTS, root.path());
+        command.env("CLAUDE_VIEW_DATA_DIR", data.path());
         test_env::run(command);
         return None;
     }
@@ -529,4 +532,112 @@ async fn history_search_keeps_todays_sessions() {
         assert_eq!(json["total"], 1, "{uri}");
         assert_eq!(json["sessions"][0]["id"], "recent");
     }
+}
+
+// ========================================================================
+// Archive
+// ========================================================================
+
+/// Seed session "sess-1" with its transcript in a project folder under `root`.
+async fn seed_archivable(root: &std::path::Path) -> (CatalogFixture, std::path::PathBuf) {
+    let fx = CatalogFixture::new().await;
+    let session = make_session("sess-1", "", 1700000000);
+    seed_needle(&fx, root, "demo", session).await;
+    let file = root.join("-home-user-demo").join("sess-1.jsonl");
+    fx.state
+        .db
+        .update_session_file_path("sess-1", file.to_str().unwrap())
+        .await
+        .unwrap();
+    refresh_catalog(&fx, root);
+    (fx, file)
+}
+
+fn refresh_catalog(fx: &CatalogFixture, root: &std::path::Path) {
+    let catalog = &fx.state.session_catalog;
+    catalog
+        .rebuild_from_filesystem(root, &root.join("no-backup"))
+        .unwrap();
+    catalog.rebuild_archived(&claude_view_core::paths::archive_dir());
+}
+
+async fn do_post(fx: &CatalogFixture, uri: &str) -> (StatusCode, serde_json::Value) {
+    let request = axum::http::Request::post(uri)
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = fx.app().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&body).unwrap())
+}
+
+#[tokio::test]
+async fn archived_session_is_listed() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let (fx, _file) = seed_archivable(&root).await;
+    let (status, _) = do_post(&fx, "/api/sessions/sess-1/archive").await;
+    assert_eq!(status, StatusCode::OK);
+    refresh_catalog(&fx, &root);
+
+    let (_, body) = do_get(fx.app(), "/api/sessions?show_archived=true").await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["total"], 1);
+    assert_eq!(json["sessions"][0]["id"], "sess-1");
+    assert_eq!(json["sessions"][0]["archived"], true);
+
+    let (_, body) = do_get(fx.app(), "/api/sessions").await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["total"], 0);
+}
+
+#[tokio::test]
+async fn unarchive_never_overwrites() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let (fx, file) = seed_archivable(&root).await;
+    let original = std::fs::read(&file).unwrap();
+    do_post(&fx, "/api/sessions/sess-1/archive").await;
+    std::fs::write(&file, "newer").unwrap();
+
+    let (status, json) = do_post(&fx, "/api/sessions/sess-1/unarchive").await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        json["details"],
+        "A newer copy of this session exists, so the archived one was not restored."
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"newer");
+    let archived = claude_view_core::paths::archive_dir()
+        .join("-home-user-demo")
+        .join("sess-1.jsonl");
+    assert_eq!(std::fs::read(archived).unwrap(), original);
+}
+
+#[tokio::test]
+async fn live_session_is_not_archived() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let (fx, file) = seed_archivable(&root).await;
+    let mut live = make_live_session("sess-1", file.to_str().unwrap());
+    live.hook.pid = Some(std::process::id());
+    fx.state
+        .live_sessions
+        .write()
+        .await
+        .insert("sess-1".to_string(), live);
+
+    let (status, json) = do_post(&fx, "/api/sessions/sess-1/archive").await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        json["details"],
+        "This session is still running. Close it before archiving."
+    );
+    assert!(file.exists());
 }

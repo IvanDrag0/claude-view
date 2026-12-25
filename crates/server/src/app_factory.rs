@@ -624,6 +624,7 @@ pub fn create_app_full(
             &claude_view_core::discovery::claude_projects_dirs_or_empty(),
             &home.join(".claude-backup").join("machines"),
         );
+        catalog.rebuild_archived(&claude_view_core::paths::archive_dir());
         tracing::info!(
             sessions = catalog.len(),
             "JSONL-first session catalog populated"
@@ -745,9 +746,7 @@ pub fn create_app_full(
         state.shutdown.clone(),
     );
 
-    // Spawn JSONL-first session catalog reconcile loop.
-    // Re-walks live + backup dirs every 5s to pick up new/modified sessions.
-    // At 283ms per walk (8,564 sessions), this is 5.7% CPU duty cycle — acceptable.
+    // Re-walk the session folders every 5s to pick up new, changed and moved sessions.
     {
         let catalog = state.session_catalog.clone();
         let mut shutdown = state.shutdown.clone();
@@ -761,6 +760,7 @@ pub fn create_app_full(
                 tokio::select! {
                     _ = interval.tick() => {
                         let _ = catalog.rebuild_from_filesystem_multi(&live_roots, &backup_root);
+                        catalog.rebuild_archived(&claude_view_core::paths::archive_dir());
                     }
                     _ = shutdown.changed() => {
                         tracing::debug!("Session catalog reconcile loop shutting down");

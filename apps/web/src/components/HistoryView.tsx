@@ -153,16 +153,16 @@ export function HistoryView() {
   const setShowArchived = useCallback(
     (show: boolean) => {
       const params = new URLSearchParams(searchParams)
-      if (show) {
-        params.set('archived', '1')
-      } else {
-        params.delete('archived')
-      }
+      if (show) params.set('archived', '1')
+      else params.delete('archived')
       setSearchParams(params)
+      setBulkMode(false)
+      setSelectedIds(new Set())
     },
     [searchParams, setSearchParams],
   )
-  const { archive, bulkArchive } = useArchiveSession()
+  const { archive, unarchive, bulkArchive } = useArchiveSession()
+  const rowArchive = showArchived ? unarchive : archive
   const searchRef = useRef<HTMLInputElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
@@ -558,24 +558,24 @@ export function HistoryView() {
           </div>
         )}
 
-        {/* Classify-all banner — disabled (feature flag off) */}
-
         {/* Bulk action toolbar */}
         <div className="flex items-center gap-2 px-4 py-2 border-b border-gray-200 dark:border-gray-700 mt-4">
-          <button
-            type="button"
-            onClick={() => {
-              setBulkMode(!bulkMode)
-              setSelectedIds(new Set())
-            }}
-            className={`text-sm px-2 py-1 rounded transition-colors ${
-              bulkMode
-                ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300'
-                : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
-            }`}
-          >
-            {bulkMode ? 'Cancel selection' : 'Select'}
-          </button>
+          {!showArchived && (
+            <button
+              type="button"
+              onClick={() => {
+                setBulkMode(!bulkMode)
+                setSelectedIds(new Set())
+              }}
+              className={`text-sm px-2 py-1 rounded transition-colors ${
+                bulkMode
+                  ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300'
+                  : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              }`}
+            >
+              {bulkMode ? 'Cancel selection' : 'Select'}
+            </button>
+          )}
           {bulkMode && selectedIds.size > 0 && (
             <>
               <span className="text-sm text-gray-500 dark:text-gray-400">
@@ -636,7 +636,7 @@ export function HistoryView() {
                           : 'time'
                 }
                 sortDirection="desc"
-                onArchive={(id) => archive.mutate(id)}
+                onArchive={rowArchive.mutate}
                 selectable={bulkMode}
                 selected={selectedIds}
                 onSelectToggle={toggleSelect}
@@ -701,7 +701,7 @@ export function HistoryView() {
                                     isLive={liveSessionIds.has(session.id)}
                                     projectDisplayName={projectDisplayNames.get(session.project)}
                                     onResumeClick={setResumeSessionId}
-                                    onArchive={(id) => archive.mutate(id)}
+                                    onArchive={rowArchive.mutate}
                                     selectable={bulkMode}
                                     selected={selectedIds.has(session.id)}
                                     onSelectToggle={toggleSelect}

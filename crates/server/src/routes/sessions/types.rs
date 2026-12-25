@@ -84,12 +84,22 @@ pub struct SessionsListQuery {
     pub profiles: Option<String>,
 }
 
+/// A row of GET /api/sessions
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionListItem {
+    #[serde(flatten)]
+    pub info: SessionInfo,
+    pub archived: bool,
+}
+
 /// Response for GET /api/sessions with pagination
 #[derive(Debug, Clone, Serialize, TS, utoipa::ToSchema)]
 #[cfg_attr(feature = "codegen", ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsListResponse {
-    pub sessions: Vec<SessionInfo>,
+    #[ts(type = "Array<import('./SessionInfo').SessionInfo & { archived: boolean }>")]
+    pub sessions: Vec<SessionListItem>,
     pub total: usize,
     pub has_more: bool,
     pub filter: String,
