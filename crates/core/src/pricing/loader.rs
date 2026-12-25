@@ -38,7 +38,6 @@ struct LongContextPricing {
     input: f64,
     output: f64,
     cache_write_5m: f64,
-    cache_write_1hr: f64,
     cache_read: f64,
 }
 
@@ -76,16 +75,15 @@ pub(super) fn parse_pricing_file(
 }
 
 fn convert_model(jm: &JsonModel) -> ModelPricing {
-    let (above_input, above_output, above_cache_create, above_cache_read, cache_1hr) =
+    let (above_input, above_output, above_cache_create, above_cache_read) =
         match &jm.long_context_pricing {
             Some(lcp) => (
                 Some(lcp.input / PER_MTOK),
                 Some(lcp.output / PER_MTOK),
                 Some(lcp.cache_write_5m / PER_MTOK),
                 Some(lcp.cache_read / PER_MTOK),
-                Some(lcp.cache_write_1hr / PER_MTOK),
             ),
-            None => (None, None, None, None, Some(jm.cache_write_1hr / PER_MTOK)),
+            None => (None, None, None, None),
         };
 
     ModelPricing {
@@ -97,7 +95,7 @@ fn convert_model(jm: &JsonModel) -> ModelPricing {
         output_cost_per_token_above_200k: above_output,
         cache_creation_cost_per_token_above_200k: above_cache_create,
         cache_read_cost_per_token_above_200k: above_cache_read,
-        cache_creation_cost_per_token_1hr: cache_1hr,
+        cache_creation_cost_per_token_1hr: Some(jm.cache_write_1hr / PER_MTOK),
         long_prompt: jm.long_prompt_pricing.as_ref().map(|lp| LongPromptPricing {
             threshold: lp.threshold,
             rates: Box::new(convert_model(&lp.rates)),
@@ -366,6 +364,8 @@ mod tests {
         assert!((p.input_cost_per_token_above_200k.unwrap() - 6e-6).abs() < 1e-15);
         // Output above 200k: $22.50/MTok = 22.5e-6
         assert!((p.output_cost_per_token_above_200k.unwrap() - 22.5e-6).abs() < 1e-15);
+        // A 1-hour cache write below 200k: $6/MTok
+        assert!((p.cache_creation_cost_per_token_1hr.unwrap() - 6e-6).abs() < 1e-15);
     }
 
     #[test]

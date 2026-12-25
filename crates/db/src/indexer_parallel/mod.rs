@@ -27,3 +27,4 @@ pub use types::{
     ParseDiagnostics, ParseResult, ParsedSession, RawInvocation, COMMIT_SKILL_NAMES,
     CURRENT_PARSE_VERSION,
 };
+pub use usage::fill_missing_usage;

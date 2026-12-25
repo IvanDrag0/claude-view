@@ -12,7 +12,9 @@ mod lookup;
 mod types;
 
 pub use audit::scan_unpriced_models;
-pub use calculate::{calculate_cost, calculate_cost_usd, finalize_cost_breakdown};
+pub use calculate::{
+    calculate_cost, calculate_cost_of_sum, calculate_cost_usd, finalize_cost_breakdown,
+};
 pub use extract::extract_usage_tokens;
 pub use foreign::{cost_for_totals, lookup_foreign_pricing};
 pub use loader::load_pricing;
@@ -52,5 +54,6 @@ pub use types::{
 ///   Haiku 5.5, and removed the family fallback: it priced those models at an
 ///   older release's rates. A version the table does not list has no price.
 /// - **v6**: 2026-12-25 - a Haiku 5.5 request with a prompt over 100,000 tokens is
-///   priced at its long-prompt rates.
+///   priced at its long-prompt rates, and a 1-hour cache write of Sonnet 4 and 4.5
+///   at its normal rate.
 pub const PRICING_VERSION: u32 = 6;
