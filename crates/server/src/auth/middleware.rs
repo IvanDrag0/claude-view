@@ -7,8 +7,8 @@ use axum::{
     body::Body,
     extract::{ConnectInfo, Request},
     http::StatusCode,
-    middleware::{from_fn_with_state, Next},
-    response::Response,
+    middleware::{from_fn, from_fn_with_state, Next},
+    response::{IntoResponse, Response},
     Router,
 };
 use std::net::{IpAddr, SocketAddr};
@@ -37,7 +37,21 @@ pub fn restrict_access(
     } else {
         app.layer(from_fn_with_state(AuthState { key_store }, auth_middleware))
     };
-    app.layer(from_fn_with_state(bind_addr, guard_access))
+    app.layer(from_fn(refuse_cross_site))
+        .layer(from_fn_with_state(bind_addr, guard_access))
+}
+
+/// Refuse API requests that a browser sends for another website. An image or a link there
+/// can start a GET without an `Origin`, and some GET routes open the path they are given.
+async fn refuse_cross_site(req: Request, next: Next) -> Response {
+    let cross_site = req
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|site| site == "cross-site");
+    if cross_site && req.uri().path().starts_with("/api/") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
 }
 
 /// Axum middleware function for API key auth.
@@ -110,6 +124,27 @@ mod tests {
         ] {
             let got = status(&app, "GET", "/api/health", [host, ""]).await;
             assert_eq!(got, expected, "{host}");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_foreign_page_get() {
+        let app = local_app().await;
+        // A plain GET from another site carries no Origin, only this browser header.
+        for (site, uri, expected) in [
+            ("cross-site", "/api/health", StatusCode::FORBIDDEN),
+            ("same-origin", "/api/health", StatusCode::OK),
+            // A link on another site may open the app.
+            ("cross-site", "/", StatusCode::NOT_FOUND),
+        ] {
+            let req = Request::builder()
+                .uri(uri)
+                .header("host", "localhost:47892")
+                .header("sec-fetch-site", site)
+                .body(Body::empty())
+                .unwrap();
+            let got = app.clone().oneshot(req).await.unwrap().status();
+            assert_eq!(got, expected, "{site} {uri}");
         }
     }
 
