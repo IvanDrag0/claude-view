@@ -1,6 +1,7 @@
 import type { TeamMemberSidechain } from '@claude-view/shared/types/generated/TeamMemberSidechain'
 import { CheckCircle2, ChevronRight } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd, formatTokenCount } from '../../lib/format-utils'
 import type { TeamMember } from '../../types/generated'
 
@@ -71,6 +72,7 @@ export function SidechainsSection({
   members: TeamMember[] | undefined
   onSelect: (target: { hexId: string; memberName: string }) => void
 }) {
+  const showPrices = useShowPrices()
   const [width, setWidth] = useState(DEFAULT_WIDTH)
   const widthRef = useRef(DEFAULT_WIDTH)
   const [isResizing, setIsResizing] = useState(false)
@@ -128,7 +130,7 @@ export function SidechainsSection({
             <div className="flex items-center gap-1.5 mb-0.5">
               <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
               <p className="text-xs font-medium text-gray-700 dark:text-gray-300">{member}</p>
-              {totalCost != null && totalCost > 0 && (
+              {showPrices && totalCost != null && totalCost > 0 && (
                 <span className="ml-auto text-[10px] font-mono tabular-nums text-gray-500 dark:text-gray-400">
                   {formatCostUsd(totalCost)}
                 </span>
@@ -154,7 +156,7 @@ export function SidechainsSection({
             {/* Sidechain rows */}
             {chains.map((sc) => {
               const isShort = sc.durationSeconds < 60
-              const hasCost = sc.costUsd != null && sc.costUsd > 0
+              const hasCost = showPrices && sc.costUsd != null && sc.costUsd > 0
               const hasTokens =
                 sc.tokens != null &&
                 (sc.tokens.inputTokens > 0 ||

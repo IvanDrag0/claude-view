@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronDown, Crown } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatModelName } from '../../lib/format-model'
 import { formatCostUsd } from '../../lib/format-utils'
 import { markdownComponents } from '../../lib/markdown-components'
@@ -162,6 +163,7 @@ function WorkDoneBadge({
   member: TeamMember | undefined
   onSelect?: (target: { hexId: string; memberName: string }) => void
 }) {
+  const showPrices = useShowPrices()
   const color = member?.color ?? ''
   const dotClass = DOT_COLOR_MAP[color] ?? 'bg-gray-400'
   const clickable = !!onSelect
@@ -184,7 +186,7 @@ function WorkDoneBadge({
         <span>completed</span>
         <span className="text-gray-300 dark:text-gray-600">·</span>
         <span className="tabular-nums">{fmtDuration(sidechain.durationSeconds)}</span>
-        {sidechain.costUsd != null && sidechain.costUsd > 0 && (
+        {showPrices && sidechain.costUsd != null && sidechain.costUsd > 0 && (
           <>
             <span className="text-gray-300 dark:text-gray-600">·</span>
             <span className="tabular-nums font-mono">{formatCostUsd(sidechain.costUsd)}</span>

@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatBytes } from '../../lib/format-utils'
 import type { ClassifiedProcess } from '../../types/generated/ClassifiedProcess'
 import type { SessionResource } from '../../types/generated/SessionResource'
@@ -46,6 +47,7 @@ export function SessionAccordionRow({
   expandAll = false,
   processTreePending = false,
 }: SessionAccordionRowProps) {
+  const showPrices = useShowPrices()
   const rollupCpu = ecosystemProcess
     ? resource.cpuPercent + ecosystemProcess.descendantCpu
     : resource.cpuPercent
@@ -98,9 +100,11 @@ export function SessionAccordionRow({
           ) : null}
         </div>
 
-        <span className="text-xs font-medium tabular-nums text-gray-700 dark:text-gray-300 shrink-0">
-          ${cost.toFixed(2)}
-        </span>
+        {showPrices && (
+          <span className="text-xs font-medium tabular-nums text-gray-700 dark:text-gray-300 shrink-0">
+            ${cost.toFixed(2)}
+          </span>
+        )}
 
         {descendantCount > 0 ? (
           <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded-full shrink-0">

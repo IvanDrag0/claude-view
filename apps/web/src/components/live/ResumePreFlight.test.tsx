@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../../store/app-store'
 import { ResumePreFlight } from './ResumePreFlight'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 function createWrapper() {
   const queryClient = new QueryClient({

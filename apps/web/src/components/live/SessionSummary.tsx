@@ -1,3 +1,5 @@
+import { useShowPrices } from '../../hooks/use-show-prices'
+
 interface SessionSummaryProps {
   sessionCost: number | null
   turnCount: number
@@ -5,6 +7,7 @@ interface SessionSummaryProps {
 }
 
 export function SessionSummary({ sessionCost, turnCount, contextUsage }: SessionSummaryProps) {
+  const showPrices = useShowPrices()
   const sessionCostLabel = sessionCost == null ? '--' : `$${sessionCost.toFixed(4)}`
 
   return (
@@ -12,13 +15,15 @@ export function SessionSummary({ sessionCost, turnCount, contextUsage }: Session
       <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">
         Session Summary
       </h3>
-      <div className="grid grid-cols-3 gap-4">
-        <div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Total Cost</p>
-          <p className="text-lg font-mono font-semibold text-gray-900 dark:text-gray-100">
-            {sessionCostLabel}
-          </p>
-        </div>
+      <div className={`grid gap-4 ${showPrices ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {showPrices && (
+          <div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Total Cost</p>
+            <p className="text-lg font-mono font-semibold text-gray-900 dark:text-gray-100">
+              {sessionCostLabel}
+            </p>
+          </div>
+        )}
         <div>
           <p className="text-xs text-gray-500 dark:text-gray-400">Turns</p>
           <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">{turnCount}</p>

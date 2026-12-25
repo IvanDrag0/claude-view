@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../../store/app-store'
 import type { SubAgentInfo } from '../../types/generated/SubAgentInfo'
 import { SwimLanes } from './SwimLanes'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 // Helper to create minimal SubAgentInfo fixture
 function makeSubAgent(overrides?: Partial<SubAgentInfo>): SubAgentInfo {

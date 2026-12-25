@@ -5,7 +5,7 @@
 //! Thin wrapper around `search_service::execute_search()`.
 
 use crate::error::{ApiError, ApiResult};
-use crate::search_service::{execute_search, SearchFilters};
+use crate::search_service::{comma_list, day_start, execute_search, SearchFilters};
 use crate::state::AppState;
 use axum::{
     extract::{Query, State},
@@ -56,13 +56,14 @@ pub async fn search_handler(
     let offset = query.offset.unwrap_or(0);
 
     let filters = SearchFilters {
-        project: query.project,
-        branch: query.branch,
-        model: query.model,
-        after: query.after,
-        before: query.before,
+        projects: comma_list(query.project.as_deref()),
+        branches: comma_list(query.branch.as_deref()),
+        models: comma_list(query.model.as_deref()),
+        after: query.after.as_deref().and_then(day_start),
+        before: query.before.as_deref().and_then(day_start).map(|t| t - 1),
+        ..Default::default()
     };
 
-    let response = execute_search(&state, q, &filters, limit, offset, false).await?;
+    let response = execute_search(&state, q, filters, limit, offset, false).await?;
     Ok(Json(response))
 }

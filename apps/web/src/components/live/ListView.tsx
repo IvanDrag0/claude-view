@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, FolderOpen, GitBranch } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import { cleanPreviewText } from '../../utils/get-session-title'
@@ -66,6 +67,8 @@ const COLUMNS: {
 ]
 
 export function ListView({ sessions, selectedId, onSelect }: ListViewProps) {
+  const showPrices = useShowPrices()
+  const columns = showPrices ? COLUMNS : COLUMNS.filter((col) => col.key !== 'cost')
   const [sortColumn, setSortColumn] = useState<SortColumn>('status')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
 
@@ -126,7 +129,7 @@ export function ListView({ sessions, selectedId, onSelect }: ListViewProps) {
       <table className="w-full table-fixed border-collapse bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800">
         <thead className="sticky top-0 bg-gray-100/90 dark:bg-gray-800/90 backdrop-blur-sm z-10">
           <tr>
-            {COLUMNS.map((col) => (
+            {columns.map((col) => (
               <th
                 key={col.key}
                 className={cn(
@@ -245,15 +248,16 @@ export function ListView({ sessions, selectedId, onSelect }: ListViewProps) {
                 </td>
 
                 {/* Cost */}
-                <td className="px-2 py-2 w-[70px]">
-                  <span
-                    className="text-xs text-gray-700 dark:text-gray-300 tabular-nums"
-                    title={costTooltip(session)}
-                  >
-                    {formatCost(session)}
-                  </span>
-                </td>
-
+                {showPrices && (
+                  <td className="px-2 py-2 w-[70px]">
+                    <span
+                      className="text-xs text-gray-700 dark:text-gray-300 tabular-nums"
+                      title={costTooltip(session)}
+                    >
+                      {formatCost(session)}
+                    </span>
+                  </td>
+                )}
                 {/* Lines */}
                 <td className="px-2 py-2 w-[80px]">
                   {session.statuslineLinesAdded != null ||

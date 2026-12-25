@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { LiveSessionFilters, LiveSortDirection, LiveSortField } from './live-filter'
 import { DEFAULT_LIVE_FILTERS } from './live-filter'
 
@@ -19,6 +20,8 @@ export function useLiveSessionFilters(
     activeCount: number
   },
 ] {
+  const showPrices = useShowPrices()
+
   // Parse filters from URL params with stable memoization keyed on string
   // eslint-disable-next-line react-hooks/exhaustive-deps -- stable string key per CLAUDE.md
   const filters = useMemo((): LiveSessionFilters => {
@@ -26,10 +29,13 @@ export function useLiveSessionFilters(
     const projects = searchParams.get('project')?.split(',').filter(Boolean) ?? []
     const branches = searchParams.get('branch')?.split(',').filter(Boolean) ?? []
     const search = searchParams.get('q') ?? ''
+    if (searchParams.get('sort') === 'cost' && !showPrices) {
+      return { ...DEFAULT_LIVE_FILTERS, statuses, projects, branches, search }
+    }
     const sort = (searchParams.get('sort') as LiveSortField) ?? DEFAULT_LIVE_FILTERS.sort
     const sortDir = (searchParams.get('dir') as LiveSortDirection) ?? DEFAULT_LIVE_FILTERS.sortDir
     return { statuses, projects, branches, search, sort, sortDir }
-  }, [searchParams.toString()])
+  }, [searchParams.toString(), showPrices])
 
   const setStatus = useCallback(
     (statuses: string[]) => {

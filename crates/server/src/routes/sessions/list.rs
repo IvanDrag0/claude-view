@@ -23,6 +23,7 @@ use claude_view_core::session_catalog::{Filter as CatFilter, Sort as CatSort};
 use claude_view_core::{session_stats, SessionInfo};
 
 use crate::error::{ApiError, ApiResult};
+use crate::search_service::comma_list;
 use crate::state::AppState;
 
 use super::enrichment::{fetch_enrichments, SessionEnrichment};
@@ -107,30 +108,17 @@ pub async fn list_sessions(
     // 2. Optional text search via grep — intersect IDs with catalog.
     if let Some(q_trimmed) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let search_filters = crate::search_service::SearchFilters {
-            project: query.project.clone(),
-            branch: query
-                .branches
-                .as_deref()
-                .and_then(|b| b.split(',').next().map(|s| s.trim().to_string())),
-            model: query
-                .models
-                .as_deref()
-                .and_then(|m| m.split(',').next().map(|s| s.trim().to_string())),
-            after: query.time_after.and_then(|ts| {
-                jiff::Timestamp::from_second(ts)
-                    .ok()
-                    .map(|dt| dt.strftime("%Y-%m-%d").to_string())
-            }),
-            before: query.time_before.and_then(|ts| {
-                jiff::Timestamp::from_second(ts)
-                    .ok()
-                    .map(|dt| dt.strftime("%Y-%m-%d").to_string())
-            }),
+            projects: query.project.iter().cloned().collect(),
+            branches: comma_list(query.branches.as_deref()),
+            models: comma_list(query.models.as_deref()),
+            after: query.time_after,
+            before: query.time_before,
+            ..Default::default()
         };
         match crate::search_service::execute_search(
             &state,
             q_trimmed,
-            &search_filters,
+            search_filters,
             usize::MAX,
             0,
             true,
@@ -199,16 +187,7 @@ pub async fn list_sessions(
         .map_err(ApiError::from)?;
 
     // 5. Filter + sort + paginate in Rust.
-    let models_filter: Vec<String> = query
-        .models
-        .as_deref()
-        .map(|s| {
-            s.split(',')
-                .map(|m| m.trim().to_string())
-                .filter(|m| !m.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let models_filter = comma_list(query.models.as_deref());
     // Config-dir profile filter ("default", "work", …). A session indexed
     // before attribution existed has an empty profile and is excluded whenever
     // the filter is active, the same way an unknown model is.
@@ -225,16 +204,7 @@ pub async fn list_sessions(
     // Branches filter splits the `~` NO_BRANCH_SENTINEL out of the named list:
     // matches sessions whose git_branch is NULL. Named entries match the
     // stored branch string exactly. Mixed ("~,main") means NULL OR main.
-    let branches_filter_raw: Vec<String> = query
-        .branches
-        .as_deref()
-        .map(|s| {
-            s.split(',')
-                .map(|b| b.trim().to_string())
-                .filter(|b| !b.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let branches_filter_raw = comma_list(query.branches.as_deref());
     let branches_include_none = branches_filter_raw
         .iter()
         .any(|b| b == claude_view_core::NO_BRANCH_SENTINEL);

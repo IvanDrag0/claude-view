@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../../store/app-store'
 import { MonitorPane, type MonitorPaneProps } from './MonitorPane'
 import type { LiveSession } from './use-live-sessions'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 function createMockSession(overrides: Partial<LiveSession> = {}): LiveSession {
   const gitBranch = overrides.gitBranch !== undefined ? overrides.gitBranch : 'feature/cool-stuff'

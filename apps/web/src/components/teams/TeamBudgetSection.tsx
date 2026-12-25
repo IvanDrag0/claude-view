@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatModelName } from '../../lib/format-model'
 import { formatCostUsd, formatTokenCount } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
@@ -21,6 +22,9 @@ interface TeamBudgetSectionProps {
 
 export function TeamBudgetSection({ cost }: TeamBudgetSectionProps) {
   const [expanded, setExpanded] = useState(false)
+  const showPrices = useShowPrices()
+  if (!showPrices) return null
+
   const membersWithCost = cost.members.filter((m) => m.costUsd != null && m.costUsd > 0)
   const totalMemberCost = membersWithCost.reduce((sum, m) => sum + (m.costUsd ?? 0), 0)
   const grandTotal = cost.leadCostUsd + totalMemberCost

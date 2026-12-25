@@ -1,6 +1,7 @@
 import { Check, Copy, FolderOpen, GitBranch, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { cn } from '../../lib/utils'
 import { BlockTerminalPane } from './BlockTerminalPane'
 import { ContextBar } from './ContextBar'
@@ -53,6 +54,7 @@ export function TerminalOverlay({ session, onClose }: TerminalOverlayProps) {
 
   const contextPercent =
     session.statuslineUsedPct != null ? Math.min(100, Math.round(session.statuslineUsedPct)) : null
+  const showPrices = useShowPrices()
   const totalCost = sessionTotalCost(session)
   const showUnavailableCost = hasUnavailableCost(
     totalCost,
@@ -143,12 +145,14 @@ export function TerminalOverlay({ session, onClose }: TerminalOverlayProps) {
           <div className="flex-1" />
 
           {/* Metrics */}
-          <span
-            className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums"
-            title={showUnavailableCost ? unavailableCostReason(session.cost) : undefined}
-          >
-            {formattedCost}
-          </span>
+          {showPrices && (
+            <span
+              className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums"
+              title={showUnavailableCost ? unavailableCostReason(session.cost) : undefined}
+            >
+              {formattedCost}
+            </span>
+          )}
           <span className="text-xs text-gray-400 dark:text-[#6E7681] tabular-nums">
             Turn {session.turnCount}
           </span>

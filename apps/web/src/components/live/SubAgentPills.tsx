@@ -1,6 +1,7 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { CheckCircle, Loader2, XCircle } from 'lucide-react'
 import { useCallback } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { SubAgentInfo } from '../../types/generated/SubAgentInfo'
 import { sortSubAgentsForCard } from './sort-sub-agents'
 
@@ -98,6 +99,8 @@ function AgentPill({ agent }: { agent: SubAgentInfo }) {
 }
 
 function AgentTooltipContent({ agent }: { agent: SubAgentInfo }) {
+  const costUsd = useShowPrices() ? agent.costUsd : null
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
@@ -116,10 +119,10 @@ function AgentTooltipContent({ agent }: { agent: SubAgentInfo }) {
       )}
 
       {agent.status !== 'running' &&
-        (agent.costUsd != null || agent.durationMs != null || agent.toolUseCount != null) && (
+        (costUsd != null || agent.durationMs != null || agent.toolUseCount != null) && (
           <div className="flex items-center gap-1.5 font-mono text-gray-400 dark:text-gray-500">
-            {agent.costUsd != null && <span>${agent.costUsd.toFixed(2)}</span>}
-            {agent.costUsd != null && agent.durationMs != null && (
+            {costUsd != null && <span>${costUsd.toFixed(2)}</span>}
+            {costUsd != null && agent.durationMs != null && (
               <span className="text-gray-300 dark:text-gray-600">&middot;</span>
             )}
             {agent.durationMs != null && <span>{formatDuration(agent.durationMs)}</span>}

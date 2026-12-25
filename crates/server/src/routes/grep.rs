@@ -11,14 +11,10 @@ use claude_view_search::JsonlFile;
 use crate::error::ApiError;
 
 /// Scan ~/.claude/projects/ for all JSONL session files.
-/// Optionally filter by project display name or full path.
+/// Optionally keep only the given session IDs.
 ///
 /// Used by `search_service::execute_search()`.
-///
-/// NOTE: project filter checks BOTH display_name AND full_path to match
-/// the polymorphic project filter pattern (CLAUDE.md Hard Rule).
 pub fn collect_jsonl_files(
-    project_filter: Option<&str>,
     session_ids: Option<&HashSet<String>>,
 ) -> Result<Vec<JsonlFile>, ApiError> {
     let projects_dirs =
@@ -36,13 +32,6 @@ pub fn collect_jsonl_files(
 
                 let dir_name = entry.file_name().to_string_lossy().to_string();
                 let resolved = resolve_project_path_with_cwd(&dir_name, None);
-
-                if let Some(proj) = project_filter
-                    && resolved.display_name != proj
-                    && resolved.full_path != proj
-                {
-                    continue;
-                }
 
                 if let Ok(sessions) = std::fs::read_dir(&project_dir) {
                     for session in sessions.flatten() {

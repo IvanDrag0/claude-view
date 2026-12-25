@@ -1,5 +1,6 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { useEffect, useMemo, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import type { SubAgentInfo } from '../../types/generated/SubAgentInfo'
@@ -88,6 +89,7 @@ export function TimelineView({
   sessionStartedAt,
   sessionDurationMs,
 }: TimelineViewProps) {
+  const showPrices = useShowPrices()
   const sortedAgents = useMemo(
     () => [...subAgents].filter((a) => a.startedAt > 0).sort((a, b) => a.startedAt - b.startedAt),
     [subAgents],
@@ -192,7 +194,7 @@ export function TimelineView({
               <div className="text-gray-600 dark:text-gray-300">{agent.description}</div>
               <div className="flex gap-3 text-gray-500 dark:text-gray-400 mt-1">
                 {agent.durationMs != null && <span>{formatDurationSeconds(agent.durationMs)}</span>}
-                {agent.costUsd != null && <span>{formatCostUsd(agent.costUsd)}</span>}
+                {showPrices && agent.costUsd != null && <span>{formatCostUsd(agent.costUsd)}</span>}
                 {agent.toolUseCount != null && <span>{agent.toolUseCount} tools</span>}
               </div>
               {agent.status === 'running' && (

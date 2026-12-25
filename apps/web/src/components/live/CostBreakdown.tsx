@@ -1,4 +1,5 @@
 import type { TeamMemberSidechain } from '@claude-view/shared/types/generated/TeamMemberSidechain'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd, formatTokenCount } from '../../lib/format-utils'
 import { COST_CATEGORY_COLORS } from '../../theme'
 import type { SubAgentInfo } from '../../types/generated/SubAgentInfo'
@@ -14,6 +15,7 @@ interface CostBreakdownProps {
 }
 
 export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreakdownProps) {
+  const showPrices = useShowPrices()
   const subAgentTotal = subAgents?.reduce((sum, a) => sum + (a.costUsd ?? 0), 0) ?? 0
   const sidechainTotal = sidechains?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
   const grandTotal = cost.totalUsd + subAgentTotal + sidechainTotal
@@ -36,13 +38,15 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
   return (
     <div className="space-y-4 p-4">
       {/* Total */}
-      <div className="flex items-baseline justify-between">
-        <span className="text-sm text-gray-500 dark:text-gray-400">Total Cost</span>
-        <span className="text-2xl font-mono font-semibold text-gray-900 dark:text-gray-100">
-          {showUnavailableTotal ? 'Unavailable' : formatCostUsd(grandTotal)}
-        </span>
-      </div>
-      {cost.hasUnpricedUsage && (
+      {showPrices && (
+        <div className="flex items-baseline justify-between">
+          <span className="text-sm text-gray-500 dark:text-gray-400">Total Cost</span>
+          <span className="text-2xl font-mono font-semibold text-gray-900 dark:text-gray-100">
+            {showUnavailableTotal ? 'Unavailable' : formatCostUsd(grandTotal)}
+          </span>
+        </div>
+      )}
+      {showPrices && cost.hasUnpricedUsage && (
         <div className="rounded-md border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-700 dark:text-amber-300">
           Partial pricing: {formatTokenCount(unpricedTokens)} unpriced tokens are excluded from USD
           totals ({pricedCoverage}% priced coverage).
@@ -55,7 +59,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
         <div className="flex items-center text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wide mb-1">
           <span className="flex-1" />
           <span className="w-20 text-right">Tokens</span>
-          <span className="w-20 text-right">Cost</span>
+          {showPrices && <span className="w-20 text-right">Cost</span>}
         </div>
 
         <CostTokenRow label="Input" tokens={tokens?.inputTokens} cost={cost.inputCostUsd} />
@@ -105,12 +109,14 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
           <span className="w-20 text-right font-mono tabular-nums">
             {tokens ? formatTokenCount(tokens.totalTokens) : '--'}
           </span>
-          <span className="w-20 text-right font-mono tabular-nums">
-            {showUnavailableMainAgent ? '—' : formatCostUsd(cost.totalUsd)}
-          </span>
+          {showPrices && (
+            <span className="w-20 text-right font-mono tabular-nums">
+              {showUnavailableMainAgent ? '—' : formatCostUsd(cost.totalUsd)}
+            </span>
+          )}
         </div>
 
-        {cost.cacheSavingsUsd > 0 && (
+        {showPrices && cost.cacheSavingsUsd > 0 && (
           <div
             className={`flex items-center text-sm pt-1 border-t border-gray-100 dark:border-gray-800 ${COST_CATEGORY_COLORS.savings.text}`}
           >
@@ -124,7 +130,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
       </div>
 
       {/* Effective rate */}
-      {totalTokens > 0 && (
+      {showPrices && totalTokens > 0 && (
         <div className="rounded-md bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-3 space-y-1">
           <div className="flex items-center justify-between text-sm">
             <span className="text-gray-500 dark:text-gray-400">Effective rate</span>
@@ -154,15 +160,17 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
       {subAgents && subAgents.length > 0 && (
         <div className="border-t border-gray-200 dark:border-gray-800 pt-3 space-y-2">
           <h4 className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-            Cost by Agent
+            {showPrices ? 'Cost by Agent' : 'Tokens by Agent'}
           </h4>
-          <CostRow
-            label="Main agent"
-            value={cost.totalUsd}
-            valueText={showUnavailableMainAgent ? 'Unavailable' : undefined}
-          />
+          {showPrices && (
+            <CostRow
+              label="Main agent"
+              value={cost.totalUsd}
+              valueText={showUnavailableMainAgent ? 'Unavailable' : undefined}
+            />
+          )}
           {subAgents
-            .filter((a) => a.costUsd != null && a.costUsd > 0)
+            .filter((a) => !showPrices || (a.costUsd != null && a.costUsd > 0))
             .map((a) => {
               const modelHint = a.model ? ` (${a.model})` : ''
               const hasTokens =
@@ -179,7 +187,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
                 <div key={a.toolUseId} className="space-y-0.5">
                   <CostRow
                     label={`${a.agentType}${modelHint}: ${a.description}`}
-                    value={a.costUsd!}
+                    value={a.costUsd ?? 0}
                   />
                   {hasTokens && totalTokens > 0 && (
                     <div className="ml-4 text-xs text-gray-400 dark:text-gray-500 font-mono tabular-nums">
@@ -236,11 +244,11 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
           return (
             <div className="border-t border-gray-200 dark:border-gray-800 pt-3 space-y-2">
               <h4 className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                Cost by Member
+                {showPrices ? 'Cost by Member' : 'Tokens by Member'}
               </h4>
               {[...byMember.entries()]
-                .filter(([, m]) => m.cost > 0)
-                .sort((a, b) => b[1].cost - a[1].cost)
+                .filter(([, m]) => !showPrices || m.cost > 0)
+                .sort((a, b) => (showPrices ? b[1].cost - a[1].cost : 0))
                 .map(([name, m]) => {
                   const modelHint = m.model ? ` (${m.model})` : ''
                   const totalMemberTokens = m.inputTokens + m.outputTokens + m.cacheReadTokens
@@ -288,6 +296,8 @@ function CostTokenRow({
   dot?: string
   textClassName?: string
 }) {
+  const showPrices = useShowPrices()
+
   return (
     <div className="flex items-center text-sm">
       <span className="flex-1 flex items-center gap-1.5 text-gray-500 dark:text-gray-400 truncate mr-2">
@@ -299,9 +309,11 @@ function CostTokenRow({
       >
         {tokens != null ? formatTokenCount(tokens) : '--'}
       </span>
-      <span className="w-20 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">
-        {cost != null ? formatCostUsd(cost) : 'incl.'}
-      </span>
+      {showPrices && (
+        <span className="w-20 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">
+          {cost != null ? formatCostUsd(cost) : 'incl.'}
+        </span>
+      )}
     </div>
   )
 }
@@ -317,12 +329,18 @@ function CostRow({
   className?: string
   valueText?: string
 }) {
+  const showPrices = useShowPrices()
+
   return (
     <div className="flex items-center justify-between text-sm">
       <span className="text-gray-500 truncate mr-4">{label}</span>
-      <span className={`font-mono tabular-nums ${className ?? 'text-gray-700 dark:text-gray-300'}`}>
-        {valueText ?? formatCostUsd(Math.abs(value))}
-      </span>
+      {showPrices && (
+        <span
+          className={`font-mono tabular-nums ${className ?? 'text-gray-700 dark:text-gray-300'}`}
+        >
+          {valueText ?? formatCostUsd(Math.abs(value))}
+        </span>
+      )}
     </div>
   )
 }

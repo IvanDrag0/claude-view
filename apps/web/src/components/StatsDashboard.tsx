@@ -104,9 +104,9 @@ export function StatsDashboard() {
   const sessionsScope = scopeLabel(dashboardMeta.dataScope.sessions)
   const workloadScope = scopeLabel(dashboardMeta.dataScope.workload)
 
-  const handleInvocableClick = (name: string) => {
-    navigate(`/search?q=${encodeURIComponent(`skill:${name.replace('/', '')}`)}`)
-  }
+  // Only skills have a search filter of their own; the rest are found by name.
+  const handleInvocableClick = (name: string, isSkill: boolean) =>
+    navigate(`/search?q=${encodeURIComponent(isSkill ? `skill:${name.replace('/', '')}` : name)}`)
 
   const invocableCategories = [
     { title: 'Top Skills', icon: Sparkles, data: stats.topSkills, color: 'bg-[#7c9885]' },
@@ -248,7 +248,7 @@ export function StatsDashboard() {
                   {data.map((item) => (
                     <button
                       key={item.name}
-                      onClick={() => handleInvocableClick(item.name)}
+                      onClick={() => handleInvocableClick(item.name, data === stats.topSkills)}
                       className="w-full min-h-[44px] group text-left py-2 focus-visible:ring-2 focus-visible:ring-blue-400 rounded-md"
                     >
                       <div className="flex items-center justify-between text-sm mb-1">
@@ -527,7 +527,7 @@ function ActivityHeatmap({
   const handleDayClick = (dateStr: string) => {
     const date = new Date(dateStr)
     const nextDay = new Date(date)
-    nextDay.setDate(nextDay.getDate() + 1)
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1)
     const nextDateStr = nextDay.toISOString().split('T')[0]
     navigate(`/search?q=${encodeURIComponent(`after:${dateStr} before:${nextDateStr}`)}`)
   }
