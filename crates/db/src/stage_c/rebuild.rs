@@ -59,7 +59,7 @@ pub async fn full_rebuild_from_session_stats(
 /// instead of re-parsed from `STATEMENTS` so a schema rename can't
 /// silently unmatch here. If `TABLE_COUNT` grows this list must too;
 /// `test_rebuild_touches_every_rollup_table` catches the mismatch.
-const ROLLUP_TABLES: &[&str] = &[
+pub(crate) const ROLLUP_TABLES: &[&str] = &[
     "daily_global_stats",
     "daily_project_stats",
     "daily_branch_stats",

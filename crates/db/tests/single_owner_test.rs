@@ -240,3 +240,17 @@ async fn first_scan_fills_rollups_after_or_during_the_startup_rebuild() {
     assert!(rebuilds > 0);
     assert_eq!(daily_totals(&during).await, expected);
 }
+
+#[tokio::test]
+async fn factory_reset_does_not_double_the_totals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::new_in_memory().await.unwrap();
+    write_session(tmp.path(), "sess-reset", &request("a", 100, "Read"));
+    run_scan(tmp.path(), &db).await;
+    let before = rollups(&db).await;
+
+    db.reset_all_data().await.unwrap();
+    run_scan(tmp.path(), &db).await;
+
+    assert_eq!(rollups(&db).await, before);
+}

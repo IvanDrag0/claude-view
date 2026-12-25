@@ -5,6 +5,7 @@ use super::row_types::IndexRunIntegrityCountersRow;
 use super::{
     ClassificationStatus, HealthStats, HealthStatus, IndexRunIntegrityCounters, SystemStorageStats,
 };
+use crate::stage_c::rebuild::ROLLUP_TABLES;
 use crate::{Database, DbResult};
 
 impl Database {
@@ -318,6 +319,12 @@ impl Database {
         sqlx::query("DELETE FROM session_stats")
             .execute(&mut *tx)
             .await?;
+        // The next scan adds every session again.
+        for table in ROLLUP_TABLES {
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query("DELETE FROM commits").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM models").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM indexer_state")
