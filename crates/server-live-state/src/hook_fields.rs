@@ -51,7 +51,7 @@ pub struct HookFields {
     pub progress_items: Vec<claude_view_core::progress::ProgressItem>,
     /// Number of context compactions in this session (compact_boundary system messages).
     pub compact_count: u32,
-    /// Monotonic timestamp when `agent_state` was last set. Same semantics.
+    /// Unix timestamp (milliseconds) when `agent_state` was last set.
     #[serde(skip)]
     #[ts(skip)]
     pub agent_state_set_at: i64,

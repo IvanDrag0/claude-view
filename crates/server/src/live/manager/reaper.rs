@@ -131,7 +131,7 @@ impl LiveSessionManager {
 // Tests
 // ---------------------------------------------------------------------------
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::atomic::AtomicU32;
@@ -159,7 +159,7 @@ mod tests {
     /// Only initialises the fields that `reap_session` touches:
     /// sessions, transcript_to_session, hook_event_channels, accumulators,
     /// tx (broadcast), snapshot_tx.
-    async fn make_test_manager() -> (
+    pub(crate) async fn make_test_manager() -> (
         Arc<LiveSessionManager>,
         broadcast::Receiver<SessionEvent>,
         mpsc::Receiver<()>,
@@ -215,7 +215,7 @@ mod tests {
     }
 
     /// Create a minimal LiveSession with a dead PID for reaper tests.
-    fn make_dead_session(id: &str, pid: u32, transcript_path: &str) -> LiveSession {
+    pub(crate) fn make_dead_session(id: &str, pid: u32, transcript_path: &str) -> LiveSession {
         LiveSession {
             id: id.to_string(),
             status: SessionStatus::Working,

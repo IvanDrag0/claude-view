@@ -3,7 +3,7 @@
 > How Mission Control monitors active Claude Code sessions in real-time.
 >
 > **Date:** 2026-02-18 (originally), updated 2026-04-07
-> **Status:** Current implementation (hook-primary state, JSONL metadata-only)
+> **Status:** Current implementation (state from hooks, corrected by the session file; JSONL metadata-only)
 
 ---
 
@@ -22,9 +22,9 @@ The Live Monitor tracks all active Claude Code sessions across all terminals on 
               │     ┌────────────────────────────────────────────┐    │
               │     │        Hook Events (curl POST)             │    │
               │     │  ALL 25 Claude Code hooks fire here.       │    │
-              │     │  Hooks are the SOLE authority for agent    │    │
-              │     │  state — every hook maps to exactly one    │    │
-              │     │  AgentState via a simple FSM.              │    │
+              │     │  Every hook maps to exactly one AgentState │    │
+              │     │  via a simple FSM. The session file        │    │
+              │     │  corrects the state (section 3.6).         │    │
               │     └──────────────────┬─────────────────────────┘    │
               │                        │                              │
               │              ┌─────────▼──────────┐                   │
@@ -85,14 +85,15 @@ The Live Monitor tracks all active Claude Code sessions across all terminals on 
 
 ## 2. Signal Sources
 
-The system has two signal sources with strict separation of concerns:
+The system has three signal sources with strict separation of concerns:
 
 | Source | Role | Latency | What it provides |
 |--------|------|---------|-----------------|
-| **Hooks** | **SOLE state authority** | ~0ms (synchronous) | ALL agent state transitions: every hook maps to exactly one AgentState. No merging, no expiry, no confidence scores. |
+| **Hooks** | **Detailed state** | ~0ms (synchronous) | Agent state transitions with the tool or question behind them: every hook maps to exactly one AgentState. |
+| **Session file** | **State correction** | On change, and every 30s | `~/.claude/sessions/{pid}.json` holds `status` (`busy`, `waiting`, `idle`), `statusUpdatedAt` and `waitingFor`. Ends states no hook ends, such as after Esc. |
 | **JSONL** | **Metadata-only enrichment** | 2-30s (file watcher) | Token counts, cost, context window fill, model ID, git branch, sub-agent details, task/todo progress items. JSONL never touches `agent_state` or `status`. |
 
-**Key principle:** Hooks own ALL state. JSONL only enriches metadata. There is no StateResolver, no dual-source merge, no confidence scoring. The hook handler directly mutates `session.agent_state` and derives `session.status` from it.
+**Key principle:** The newer of hook and session file decides the state (section 3.6). JSONL only enriches metadata. `session.status` is always derived from `session.agent_state`.
 
 ---
 
@@ -181,7 +182,7 @@ struct HookPayload {
 
 ### 3.3 Hook → AgentState Mapping (Simple FSM)
 
-Every hook event maps to exactly **one** AgentState. No merging, no expiry, no confidence scores.
+Every hook event maps to exactly **one** AgentState.
 
 | Hook Event | State | Group | Label |
 |-----------|-------|-------|-------|
@@ -268,6 +269,27 @@ The `handle_hook` function does event-specific processing. The hook handler **di
 - **SessionEnd**: Marks the session as Done. The actual removal (move to recently_closed) happens when the PID dies, detected by kqueue or reconciliation loop.
 - **Generic** (Stop, Notification, SubagentStart/Stop, PostToolUseFailure): Updates the session's `agent_state` and broadcasts an update.
 
+Each hook that sets a state also records the time in `agent_state_set_at` (unix milliseconds).
+
+### 3.6 Session File Corrections (`mutation/apply_session_file.rs`)
+
+Claude Code writes its own status to `~/.claude/sessions/{pid}.json`. The file is read when a session is created, when the file changes and in the 30-second pass. Files of older Claude Code versions have no `status` and change nothing.
+
+| `status` | State | Group | Label |
+|----------|-------|-------|-------|
+| `busy` | `thinking` | Autonomous | "Working..." |
+| `idle` | `idle` | NeedsYou | "Waiting for your next prompt" |
+| `waiting`, `waitingFor` is "permission prompt" | `needs_permission` | NeedsYou | "Needs permission" |
+| `waiting`, anything else | `awaiting_input` | NeedsYou | "Waiting: ..." or "Waiting for your input" |
+
+The first rule that applies decides:
+
+1. No or an unknown `status`, an ended session, or a file of another process: no change.
+2. The current state is `unknown`: the file's state is taken.
+3. Hook and file already agree: the hook's state stays, with its detail.
+4. `statusUpdatedAt` is newer than `agent_state_set_at`: the file's state is taken.
+5. The file is older: `busy` changes nothing; `idle` and `waiting` are taken once the hook's state is 10 seconds old.
+
 ---
 
 ## 4. LiveSessionManager (Central Orchestrator)
@@ -295,7 +317,7 @@ LiveSessionManager
 | `finders` | `Arc<TailFinders>` | Pre-compiled SIMD substring finders for JSONL parsing. |
 | `pricing` | `Arc<HashMap<String, cost::ModelPricing>>` | Per-model pricing table for live cost calculation. |
 
-Note: `StateResolver` and `SessionStateClassifier` have been deleted. There is no dual-source merge logic — hooks are the sole state authority.
+Note: `StateResolver` and `SessionStateClassifier` have been deleted. State comes from hooks and the session file (section 3.6).
 
 ### 4.2 File Watcher (`spawn_file_watcher`)
 
@@ -343,7 +365,7 @@ let fallback_state = AgentState {
 };
 ```
 
-The next hook event from that session will correct the state.
+The next hook event from that session, or its session file, will correct the state.
 
 ### 4.4 Reconciliation Loop (`spawn_reconciliation_loop`)
 
@@ -357,7 +379,7 @@ Two-phase design on a **10-second tick** (replaced the old 5s process detector):
 **Phase 2 (every 3rd tick = 30s) — process count + snapshot:**
 1. Refresh process count via `detect_claude_processes` (display metric only).
 2. Register PIDs with kqueue death watcher.
-3. Detect crashed sessions from `~/.claude/sessions/` directory.
+3. Detect crashed sessions from `~/.claude/sessions/` directory, add sessions the watcher missed and correct the state of known ones (section 3.6).
 4. Unconditional snapshot save (defense in depth).
 
 ```
@@ -370,7 +392,7 @@ Every 10 seconds:
 Every 30 seconds (3rd tick):
   5. Refresh process count
   6. Register new PIDs with kqueue
-  7. Detect crashed session files
+  7. Detect crashed session files, correct states from live ones
   8. Save snapshot
 ```
 
@@ -384,7 +406,7 @@ Event-driven PID death detection via **kqueue** (macOS). When a monitored PID ex
 
 ### 4.6 Sessions Lifecycle Consumer (`spawn_sessions_lifecycle_consumer`)
 
-Watches `~/.claude/sessions/` for filesystem events — enables hook-free session lifecycle detection. Detects new session directories appearing and old ones being cleaned up.
+Watches `~/.claude/sessions/` for filesystem events — enables hook-free session lifecycle detection. A new file creates a session, a changed file corrects its agent state (section 3.6), a removed file ends it.
 
 ### 4.7 Drain Loop (`run_drain_loop`)
 
@@ -396,7 +418,7 @@ LLM phase classifier — driven by dirty signals from JSONL processing. When a s
 
 ### 5.1 AgentState (Simple FSM)
 
-The `AgentState` is the core user-facing classification, driven entirely by hooks:
+The `AgentState` is the core user-facing classification, driven by hooks and corrected by the session file:
 
 ```rust
 struct AgentState {
@@ -407,7 +429,7 @@ struct AgentState {
 }
 ```
 
-There are no confidence scores, no `SignalSource` enum, and no expiry rules. Every hook maps to exactly one state — the most recent hook wins.
+There are no confidence scores and no `SignalSource` enum. Every hook maps to exactly one state — the most recent hook wins, until a session file rule (section 3.6) replaces it.
 
 **NeedsYou states** (operator attention required):
 | State | Meaning | Triggered by |
@@ -762,11 +784,11 @@ The UI maps `agentState.state` to visual indicators:
 
 ## 11. Key Invariants
 
-1. **Hooks own ALL state transitions.** The hook handler is the only code path that mutates `session.agent_state`. JSONL processing and the process detector never touch agent state (except the crash-detection path in the process detector).
+1. **Hooks and the session file own state transitions.** Both go through the coordinator, which mutates `session.agent_state` under one write lock. While the server runs, JSONL processing never touches agent state; at startup it sets the state of sessions restored from the snapshot.
 
 2. **JSONL only enriches metadata.** The `process_jsonl_update()` function updates tokens, cost, model, context window, git branch, sub-agents, and progress items. It never touches `agent_state` or `status`.
 
-3. **No confidence scores, no SignalSource enum.** AgentState has exactly 4 fields: `group`, `state`, `label`, `context`. Every hook is definitive — the most recent hook wins unconditionally.
+3. **No confidence scores, no SignalSource enum.** AgentState has exactly 4 fields: `group`, `state`, `label`, `context`. The most recent hook wins over earlier hooks; section 3.6 says when the session file wins over a hook.
 
 4. **SessionStatus is derived from AgentState.** `status_from_agent_state()` maps `session_ended` to Done, Autonomous group to Working, NeedsYou group to Paused. There is no independent status derivation from JSONL patterns, file staleness, or process presence.
 
@@ -778,7 +800,7 @@ The UI maps `agentState.state` to visual indicators:
 
 8. **File watcher drop recovery.** If the notify channel drops events, a full catch-up scan is triggered automatically.
 
-9. **JSONL-discovered sessions use a fallback state.** If the file watcher discovers a session before any hook arrives (e.g., server restart), it creates the session with `Autonomous/unknown "Connecting..."` as a placeholder. The next hook event from that session corrects the state.
+9. **JSONL-discovered sessions use a fallback state.** If the file watcher discovers a session before any hook arrives (e.g., server restart), it creates the session with `Autonomous/unknown "Connecting..."` as a placeholder. The next hook event from that session, or its session file, corrects the state.
 
 ---
 

@@ -111,6 +111,7 @@ impl LiveSessionManager {
     /// Also performs **birth backfill** (defense-in-depth): if a session file
     /// has an alive PID but is NOT in our live sessions map, route through
     /// `handle_session_birth()` so it gets the same creation path as a Born event.
+    /// The state of a session we do know is corrected from its file.
     async fn detect_and_clean_crashed_sessions(self: &Arc<Self>) {
         let dir_sessions =
             tokio::task::spawn_blocking(crate::live::sessions_watcher::scan_sessions_dir)
@@ -152,6 +153,8 @@ impl LiveSessionManager {
                 );
                 let pid = session.pid;
                 self.handle_session_birth(session, pid).await;
+            } else {
+                self.correct_from_session_file(session).await;
             }
         }
     }

@@ -37,4 +37,17 @@ export type ActiveSession = {
    * Present when user starts session with explicit name.
    */
   name: string | null
+  /**
+   * What Claude Code is doing: "busy", "waiting" or "idle".
+   * Absent in files of older Claude Code versions.
+   */
+  status: string | null
+  /**
+   * What a "waiting" session waits for, e.g. "permission prompt".
+   */
+  waitingFor: string | null
+  /**
+   * Unix timestamp (milliseconds) when `status` last changed.
+   */
+  statusUpdatedAt: number | null
 }

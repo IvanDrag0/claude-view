@@ -278,7 +278,7 @@ mod tests {
             started_at: 1700000001000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         let result = coordinator
             .handle(
@@ -512,7 +512,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         coordinator
             .handle(
@@ -563,7 +563,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         coordinator
             .handle(
@@ -691,7 +691,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         coordinator
             .handle(
@@ -816,7 +816,7 @@ mod tests {
             started_at: 1775492920444,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
 
         let result = coordinator
@@ -866,7 +866,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         coordinator
             .handle(
@@ -986,7 +986,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         let mutation = SessionMutation::Birth(active);
         assert!(mutation.can_create_session(), "Birth with cwd must create");
@@ -1001,7 +1001,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
         let mutation = SessionMutation::Birth(active);
         assert!(
@@ -1022,6 +1022,7 @@ mod tests {
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
             name: Some("my-feature".to_string()),
+            ..Default::default()
         };
 
         let session = create_session_from_birth(&active, 1700000000);
@@ -1053,7 +1054,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "background".to_string(),
             entrypoint: "claude-vscode".to_string(),
-            name: None,
+            ..Default::default()
         };
 
         let session = create_session_from_birth(&active, 1700000000);
@@ -1089,7 +1090,7 @@ mod tests {
             started_at: 1700000000000,
             kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
 
         let session = create_session_from_birth(&active, 1700000000);
@@ -1107,9 +1108,8 @@ mod tests {
             session_id: "birth-apply".to_string(),
             cwd: "/tmp".to_string(),
             started_at: 1700000000000,
-            kind: "interactive".to_string(),
             entrypoint: "cli".to_string(),
-            name: None,
+            ..Default::default()
         };
 
         let mut session = create_session_from_birth(&active, 1700000000);

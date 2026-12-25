@@ -8,16 +8,21 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::info;
 
+use claude_view_core::session_files::ActiveSession;
+
+use crate::live::mutation::apply_session_file::state_from_session_file;
 use crate::live::sessions_watcher::SessionLifecycleEvent;
 
+use super::helpers::unix_now_ms;
 use super::LiveSessionManager;
 
 impl LiveSessionManager {
     /// Spawn the sessions lifecycle event consumer.
     ///
     /// Processes Born/Exited/Crashed events from the sessions directory watcher.
-    /// - Born: creates the session (if new) or enriches existing, then annotates
-    ///   tmux ownership by matching the PID to tmux panes.
+    /// - Born: creates the session (if new) and annotates tmux ownership by
+    ///   matching the PID to tmux panes, or enriches an existing one and corrects
+    ///   its agent state.
     /// - Exited: triggers session reaping (same path as kqueue death).
     /// - Crashed: same as Exited but for sessions whose PID died without cleanup.
     pub(super) fn spawn_sessions_lifecycle_consumer(
@@ -30,14 +35,6 @@ impl LiveSessionManager {
             while let Some(event) = rx.recv().await {
                 match event {
                     SessionLifecycleEvent::Born { pid, session } => {
-                        info!(
-                            pid = pid,
-                            session_id = %session.session_id,
-                            kind = %session.kind,
-                            entrypoint = %session.entrypoint,
-                            "sessions_watcher: new session born"
-                        );
-
                         // Resolve Born waiter if create_session() is waiting for this PID.
                         {
                             let mut waiters = manager.born_waiters.lock().unwrap();
@@ -59,14 +56,17 @@ impl LiveSessionManager {
                             // metadata. No SSE broadcast needed: the session was
                             // already broadcast when created, and these fields
                             // will be included in the next SessionUpdated event.
-                            let mut sessions = manager.sessions.write().await;
-                            if let Some(live) = sessions.get_mut(&session_id) {
-                                live.session_kind = Some(session.kind);
-                                live.entrypoint = Some(session.entrypoint);
-                                if live.hook.pid.is_none() {
-                                    live.hook.pid = Some(pid);
+                            {
+                                let mut sessions = manager.sessions.write().await;
+                                if let Some(live) = sessions.get_mut(&session_id) {
+                                    live.session_kind = Some(session.kind.clone());
+                                    live.entrypoint = Some(session.entrypoint.clone());
+                                    if live.hook.pid.is_none() {
+                                        live.hook.pid = Some(pid);
+                                    }
                                 }
                             }
+                            manager.correct_from_session_file(session).await;
                         } else {
                             // Also check secondary index — UUID might already
                             // be linked to an existing entry (e.g. from a prior
@@ -77,6 +77,14 @@ impl LiveSessionManager {
                             };
 
                             if !already_linked {
+                                info!(
+                                    pid = pid,
+                                    session_id = %session.session_id,
+                                    kind = %session.kind,
+                                    entrypoint = %session.entrypoint,
+                                    "sessions_watcher: new session born"
+                                );
+
                                 // Route through coordinator — single creation path.
                                 manager.handle_session_birth(session, pid).await;
 
@@ -132,6 +140,23 @@ impl LiveSessionManager {
         });
     }
 
+    /// Correct a known session's agent state from its session file.
+    ///
+    /// Sends nothing when the current state stands. The coordinator applies the
+    /// rule again under the write lock, so a hook that arrives in between wins.
+    pub(super) async fn correct_from_session_file(self: &Arc<Self>, file: ActiveSession) {
+        let changes = {
+            let sessions = self.sessions.read().await;
+            sessions.get(&file.session_id).is_some_and(|live| {
+                state_from_session_file(&live.hook, &file, unix_now_ms()).is_some()
+            })
+        };
+        if changes {
+            let pid = file.pid;
+            self.handle_session_birth(file, pid).await;
+        }
+    }
+
     /// Set tmux ownership on a session by matching PID → tmux pane.
     ///
     /// Called after handle_session_birth() creates a UUID-keyed session.
@@ -173,5 +198,102 @@ impl LiveSessionManager {
                 "Annotated tmux ownership on Born session"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::sync::mpsc;
+
+    use super::super::reaper::tests::{make_dead_session, make_test_manager};
+    use crate::live::mutation::types::{LifecycleEvent, SessionMutation};
+    use crate::live::sessions_watcher::SessionLifecycleEvent;
+    use crate::live::state::{
+        AgentState, AgentStateGroup, LiveSession, SessionEvent, SessionStatus,
+    };
+
+    /// Put a session in `state` through a hook, then report a newer session file
+    /// with `file_status`. Returns the session the clients are sent.
+    async fn session_after_file(
+        group: AgentStateGroup,
+        state: &str,
+        file_status: &str,
+    ) -> LiveSession {
+        let (manager, mut rx, _snap_rx) = make_test_manager().await;
+        let pid = std::process::id();
+        manager
+            .sessions
+            .write()
+            .await
+            .insert("s1".into(), make_dead_session("s1", pid, ""));
+        manager
+            .coordinator
+            .handle(
+                &manager.mutation_context(&manager),
+                "s1",
+                SessionMutation::Lifecycle(LifecycleEvent::StateChange {
+                    agent_state: AgentState {
+                        group,
+                        state: state.into(),
+                        label: "From the hook".into(),
+                        context: None,
+                    },
+                    event_name: "PreToolUse".into(),
+                    pid: Some(pid),
+                }),
+                Some(pid),
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await;
+        rx.recv().await.unwrap();
+
+        let (file_tx, file_rx) = mpsc::channel(1);
+        manager.spawn_sessions_lifecycle_consumer(file_rx);
+        let newer_ms = jiff::Timestamp::now().as_millisecond() + 1_000;
+        let session = serde_json::from_value(serde_json::json!({
+            "pid": pid,
+            "sessionId": "s1",
+            "cwd": "/tmp",
+            "status": file_status,
+            "statusUpdatedAt": newer_ms,
+        }))
+        .unwrap();
+        file_tx
+            .send(SessionLifecycleEvent::Born { pid, session })
+            .await
+            .unwrap();
+
+        match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+            Ok(Ok(SessionEvent::SessionUpsert { session })) => session,
+            other => panic!("expected a session update, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn status_file_ends_working_state() {
+        let session = session_after_file(AgentStateGroup::Autonomous, "acting", "idle").await;
+
+        assert_eq!(session.status, SessionStatus::Paused);
+        assert_eq!(session.hook.agent_state.group, AgentStateGroup::NeedsYou);
+        assert_eq!(session.hook.agent_state.state, "idle");
+        assert_eq!(
+            session.hook.agent_state.label,
+            "Waiting for your next prompt"
+        );
+    }
+
+    #[tokio::test]
+    async fn status_file_clears_permission_prompt() {
+        let session =
+            session_after_file(AgentStateGroup::NeedsYou, "needs_permission", "busy").await;
+
+        assert_eq!(session.status, SessionStatus::Working);
+        assert_eq!(session.hook.agent_state.group, AgentStateGroup::Autonomous);
     }
 }
