@@ -159,6 +159,7 @@ fn env_var_override_disables() {
 fn env_var_value_1_does_not_disable() {
     if let Some(mut command) = test_env::command() {
         command.env("CLAUDE_VIEW_TELEMETRY", "1");
+        command.env_remove("CI");
         test_env::run(command);
         return;
     }
@@ -197,6 +198,11 @@ fn ci_env_var_disables() {
 
 #[test]
 fn file_enabled_true_means_enabled() {
+    if let Some(mut command) = test_env::command() {
+        command.env_remove("CI");
+        test_env::run(command);
+        return;
+    }
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("telemetry.json");
     let config = TelemetryConfig {

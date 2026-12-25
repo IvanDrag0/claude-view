@@ -95,7 +95,7 @@ jobs:
         run: bash scripts/cq clippy --workspace -- -D warnings
 
       - name: Rust tests
-        run: bash scripts/cq test --workspace
+        run: bash scripts/cq test --workspace --no-fail-fast
 
       - name: Dependency audit
         if: runner.os == 'Linux'

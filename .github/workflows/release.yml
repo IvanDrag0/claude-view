@@ -201,6 +201,8 @@ jobs:
           Compress-Archive -Path staging\* -DestinationPath ${{ matrix.artifact }}
 
       - name: Attest build provenance
+        # The record is public and permanent, so a dry run writes none.
+        if: ${{ !inputs.dry-run }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: ${{ matrix.artifact }}
