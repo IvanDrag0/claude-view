@@ -1,37 +1,22 @@
 // crates/db/src/indexer_parallel/pipeline/pruning.rs
-// Prune sessions whose JSONL files no longer exist on disk.
+// Forget the indexing state of JSONL files that no longer exist on disk.
 
 use std::path::Path;
 
 use crate::Database;
 
-/// Prune sessions from the database whose JSONL files no longer exist on disk.
-pub async fn prune_stale_sessions(db: &Database) -> Result<u64, String> {
-    let all_paths = db
-        .get_all_session_file_paths()
+/// Remove the `indexer_state` rows whose JSONL file no longer exists on disk.
+/// The session itself stays: its statistics outlive the transcript.
+pub async fn prune_indexer_state(db: &Database) -> Result<u64, String> {
+    let missing: Vec<String> = db
+        .get_all_indexer_states()
         .await
-        .map_err(|e| format!("Failed to query session file paths: {}", e))?;
-
-    if all_paths.is_empty() {
-        return Ok(0);
-    }
-
-    let valid_paths: Vec<String> = all_paths
-        .into_iter()
-        .filter(|path| path.contains(".claude-backup") || Path::new(path).exists())
+        .map_err(|e| format!("Failed to query indexer state: {}", e))?
+        .into_keys()
+        .filter(|path| !Path::new(path).exists())
         .collect();
 
-    let pruned = db
-        .remove_stale_sessions(&valid_paths)
+    db.remove_indexer_states(&missing)
         .await
-        .map_err(|e| format!("Failed to prune stale sessions: {}", e))?;
-
-    if pruned > 0 {
-        tracing::info!(
-            "Pruned {} stale sessions (JSONL files deleted from disk)",
-            pruned
-        );
-    }
-
-    Ok(pruned)
+        .map_err(|e| format!("Failed to prune indexer state: {}", e))
 }

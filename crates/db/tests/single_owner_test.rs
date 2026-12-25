@@ -9,10 +9,11 @@ use std::sync::Arc;
 use claude_view_core::pricing::TokenUsage;
 use claude_view_db::fold::run_fold_batch;
 use claude_view_db::indexer_parallel::{
-    build_index_hints, reindex_session_file, scan_and_index_all,
+    build_index_hints, prune_indexer_state, reindex_session_file, scan_and_index_all,
 };
 use claude_view_db::stage_c::{full_rebuild_from_session_stats, run_drain_batch};
 use claude_view_db::Database;
+use serde_json::json;
 
 const MODEL: &str = "claude-opus-4-6";
 
@@ -253,4 +254,31 @@ async fn factory_reset_does_not_double_the_totals() {
     run_scan(tmp.path(), &db).await;
 
     assert_eq!(rollups(&db).await, before);
+}
+
+#[tokio::test]
+async fn deleted_transcript_keeps_its_stats() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::new_in_memory().await.unwrap();
+    let deleted = write_session(tmp.path(), "sess-1", &request("1", 100, "Read"));
+    let kept = write_session(tmp.path(), "sess-2", &request("2", 30, "Read"));
+    run_scan(tmp.path(), &db).await;
+    let (deleted_path, kept_path) = (deleted.to_str().unwrap(), kept.to_str().unwrap());
+    for path in [deleted_path, kept_path] {
+        db.update_indexer_state(path, 1, 1).await.unwrap();
+    }
+    let stored = db.get_session_by_id("sess-1").await.unwrap().unwrap();
+    let dashboard = db.get_dashboard_stats(None, None).await.unwrap();
+    let totals = rollups(&db).await;
+
+    std::fs::remove_file(&deleted).unwrap();
+    prune_indexer_state(&db).await.unwrap();
+
+    let row = db.get_session_by_id("sess-1").await.unwrap();
+    assert_eq!(json!(row), json!(stored));
+    let after = db.get_dashboard_stats(None, None).await.unwrap();
+    assert_eq!(json!(after), json!(dashboard));
+    assert_eq!(rollups(&db).await, totals);
+    let states = db.get_all_indexer_states().await.unwrap();
+    assert_eq!(states.keys().collect::<Vec<_>>(), [kept_path]);
 }

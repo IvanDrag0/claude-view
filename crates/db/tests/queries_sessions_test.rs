@@ -84,52 +84,6 @@ async fn test_upsert_session() {
 }
 
 #[tokio::test]
-async fn test_remove_stale_sessions() {
-    let db = Database::new_in_memory().await.unwrap();
-
-    let s1 = make_session("sess-1", "project-a", 1000);
-    let s2 = make_session("sess-2", "project-a", 2000);
-    let s3 = make_session("sess-3", "project-b", 3000);
-
-    db.insert_session(&s1, "project-a", "Project A")
-        .await
-        .unwrap();
-    db.insert_session(&s2, "project-a", "Project A")
-        .await
-        .unwrap();
-    db.insert_session(&s3, "project-b", "Project B")
-        .await
-        .unwrap();
-
-    // Also add indexer state for the sessions
-    db.update_indexer_state(&s1.file_path, 2048, 1000)
-        .await
-        .unwrap();
-    db.update_indexer_state(&s2.file_path, 2048, 2000)
-        .await
-        .unwrap();
-    db.update_indexer_state(&s3.file_path, 2048, 3000)
-        .await
-        .unwrap();
-
-    // Keep only sess-1's file path; sess-2 and sess-3 are stale
-    let valid = vec![s1.file_path.clone()];
-    let removed = db.remove_stale_sessions(&valid).await.unwrap();
-    assert_eq!(removed, 2, "Should have removed 2 stale sessions");
-
-    let projects = db.list_projects().await.unwrap();
-    assert_eq!(projects.len(), 1, "Should have 1 project left");
-    assert_eq!(projects[0].sessions.len(), 1);
-    assert_eq!(projects[0].sessions[0].id, "sess-1");
-
-    // Indexer state should also be cleaned up
-    assert!(db.get_indexer_state(&s2.file_path).await.unwrap().is_none());
-    assert!(db.get_indexer_state(&s3.file_path).await.unwrap().is_none());
-    // The valid file should still have its indexer state
-    assert!(db.get_indexer_state(&s1.file_path).await.unwrap().is_some());
-}
-
-#[tokio::test]
 async fn test_active_count_calculation() {
     let db = Database::new_in_memory().await.unwrap();
     let now = jiff::Timestamp::now().as_second();

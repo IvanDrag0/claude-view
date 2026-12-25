@@ -241,11 +241,11 @@ pub fn spawn_indexer_task(deps: IndexerDeps) {
                 }
 
                 // 4. Post-scan cleanup
-                // Prune DB rows for JSONL files that no longer exist on disk.
-                match claude_view_db::indexer_parallel::prune_stale_sessions(&idx_db).await {
-                    Ok(n) if n > 0 => tracing::info!("Pruned {} stale sessions from DB", n),
+                // Forget the indexing state of JSONL files that no longer exist on disk.
+                match claude_view_db::indexer_parallel::prune_indexer_state(&idx_db).await {
+                    Ok(n) if n > 0 => tracing::info!("Pruned indexer state of {} deleted files", n),
                     Ok(_) => {}
-                    Err(e) => tracing::warn!("Failed to prune stale sessions: {}", e),
+                    Err(e) => tracing::warn!("{}", e),
                 }
                 // Persist registry fingerprint so next startup can detect changes.
                 if let Err(e) = idx_db.set_registry_hash(&new_hash).await {

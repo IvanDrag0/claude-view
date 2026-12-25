@@ -1,5 +1,5 @@
 // crates/db/src/queries/sessions/archive.rs
-// Session archive/unarchive and stale-session cleanup operations.
+// Session archive/unarchive and indexer-state cleanup operations.
 //
 // CQRS Phase 5 PR 5.6a (D.2): the action log is now the SOLE writer for
 // archive/unarchive. The Phase 5.3 fold worker consumes the log and
@@ -156,50 +156,18 @@ impl Database {
         Ok(count)
     }
 
-    /// Remove sessions whose file_path is NOT in the given list of valid paths.
-    /// Also cleans up corresponding indexer_state entries.
-    /// Both deletes run in a transaction for consistency.
-    pub async fn remove_stale_sessions(&self, valid_paths: &[String]) -> DbResult<u64> {
+    /// Remove the `indexer_state` rows of the given files, in one transaction.
+    pub async fn remove_indexer_states(&self, file_paths: &[String]) -> DbResult<u64> {
         let mut tx = self.pool().begin().await?;
-
-        if valid_paths.is_empty() {
-            let result = sqlx::query("DELETE FROM session_stats")
+        let mut removed = 0;
+        for path in file_paths {
+            removed += sqlx::query("DELETE FROM indexer_state WHERE file_path = ?1")
+                .bind(path)
                 .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM indexer_state")
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            return Ok(result.rows_affected());
+                .await?
+                .rows_affected();
         }
-
-        // Build placeholders for the IN clause
-        let placeholders: Vec<String> =
-            (1..=valid_paths.len()).map(|i| format!("?{}", i)).collect();
-        let in_clause = placeholders.join(", ");
-
-        let delete_session_stats_sql = format!(
-            "DELETE FROM session_stats WHERE file_path NOT IN ({})",
-            in_clause
-        );
-        let delete_indexer_sql = format!(
-            "DELETE FROM indexer_state WHERE file_path NOT IN ({})",
-            in_clause
-        );
-
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(delete_session_stats_sql));
-        for path in valid_paths {
-            query = query.bind(path);
-        }
-        let result = query.execute(&mut *tx).await?;
-
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(delete_indexer_sql));
-        for path in valid_paths {
-            query = query.bind(path);
-        }
-        query.execute(&mut *tx).await?;
-
         tx.commit().await?;
-        Ok(result.rows_affected())
+        Ok(removed)
     }
 }
