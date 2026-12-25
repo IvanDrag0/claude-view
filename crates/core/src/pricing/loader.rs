@@ -101,8 +101,8 @@ mod tests {
     #[test]
     fn test_load_pricing_parses_all_models() {
         let pricing = load_pricing();
-        // 25 models + 3 aliases = 28 entries
-        assert_eq!(pricing.len(), 28);
+        // 30 models + 3 aliases = 33 entries
+        assert_eq!(pricing.len(), 33);
     }
 
     /// Models known to appear in real JSONL sessions right now.
@@ -112,6 +112,11 @@ mod tests {
     /// list is the CI gate: if a dev forgets the pricing update, the test below
     /// fails with a pointer to the fix.
     const ACTIVE_MODELS: &[&str] = &[
+        "claude-fable-5-2",
+        "claude-mythos-5-2",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-haiku-5-5",
         "claude-fable-5-1",
         "claude-fable-5",
         "claude-mythos-5",
@@ -143,11 +148,37 @@ mod tests {
     }
 
     #[test]
+    fn current_models_have_their_own_price() {
+        let pricing = load_pricing();
+        // USD per MTok: input, output, 5m cache write, 1h cache write, cache read.
+        for (id, rates) in [
+            ("claude-fable-5-2", [8.0, 40.0, 10.0, 16.0, 0.2]),
+            ("claude-mythos-5-2", [8.0, 40.0, 10.0, 16.0, 0.2]),
+            ("claude-opus-5-6", [4.0, 20.0, 5.0, 8.0, 0.2]),
+            ("claude-sonnet-5-6", [2.0, 10.0, 2.5, 4.0, 0.1]),
+            ("claude-haiku-5-5", [0.1, 0.5, 0.125, 0.2, 0.01]),
+        ] {
+            let p = pricing
+                .get(id)
+                .unwrap_or_else(|| panic!("{id} has no price of its own"));
+            let actual = [
+                p.input_cost_per_token,
+                p.output_cost_per_token,
+                p.cache_creation_cost_per_token,
+                p.cache_creation_cost_per_token_1hr.unwrap(),
+                p.cache_read_cost_per_token,
+            ];
+            for (a, e) in actual.iter().zip(rates) {
+                assert!((a * PER_MTOK - e).abs() < 1e-9, "{id}: {actual:?}");
+            }
+        }
+    }
+
+    #[test]
     fn test_opus_48_priced_and_matches_opus_47() {
         // Verified against platform.claude.com/docs/.../pricing on 2026-06-02:
         // Opus 4.8 is $5 in / $25 out / $6.25 5m-cache / $10 1h-cache / $0.50 read,
-        // identical to Opus 4.7. The family fallback would produce the same value,
-        // but an exact entry keeps the displayed cost precise (no estimate).
+        // identical to Opus 4.7.
         let pricing = load_pricing();
         let opus48 = pricing.get("claude-opus-4-8").expect(
             "Opus 4.8 must be in pricing table — JSONL files already contain this model ID",
@@ -174,9 +205,7 @@ mod tests {
         // Verified against platform.claude.com/docs/.../pricing on 2026-09-02:
         // Fable 5.1 is $10 in / $50 out / $12.50 5m-cache / $20 1h-cache — same as
         // Fable 5 — EXCEPT cache reads: $0.25 (0.025x base input, a documented
-        // exception that only Fable 5.1 and Mythos 5.1 get; the page footnote says
-        // "priced at 0.025x the base input price"). The family fallback would
-        // inherit Fable 5's $1 read and over-report cache-heavy sessions by 4x.
+        // exception; the page footnote says "priced at 0.025x the base input price").
         let pricing = load_pricing();
         let f = pricing
             .get("claude-fable-5-1")
@@ -192,8 +221,6 @@ mod tests {
     fn test_fable_5_priced_at_official_rates() {
         // Verified against platform.claude.com/docs/.../pricing on 2026-07-04:
         // Fable 5 is $10 in / $50 out / $12.50 5m-cache / $20 1h-cache / $1 read.
-        // (Above Opus tier — Fable is a new family with no priced sibling to
-        // inherit from, so an exact entry is the only thing preventing "Unavailable".)
         let pricing = load_pricing();
         let f = pricing
             .get("claude-fable-5")
@@ -210,9 +237,7 @@ mod tests {
         // Verified against platform.claude.com/docs/.../pricing on 2026-09-23:
         // Opus 5.5 is $4 in / $20 out / $5 5m-cache / $8 1h-cache — cheaper than
         // Opus 5 — EXCEPT cache reads: $0.20 (0.05x base input, a documented
-        // exception that only Opus 5.5 gets; the page footnote says "priced at
-        // 0.05x the base input price"). The family fallback would inherit Opus 5's
-        // $0.50 read and over-report cache reads by 2.5x.
+        // exception; the page footnote says "priced at 0.05x the base input price").
         let pricing = load_pricing();
         let o = pricing
             .get("claude-opus-5-5")
@@ -228,8 +253,7 @@ mod tests {
     fn test_opus_5_priced_at_official_rates() {
         // Verified against platform.claude.com/docs/.../pricing on 2026-08-20:
         // Opus 5 is $5 in / $25 out / $6.25 5m-cache / $10 1h-cache / $0.50 read,
-        // identical to Opus 4.6–4.8. The family fallback would produce the same
-        // value, but an exact entry keeps the displayed cost precise (no estimate).
+        // identical to Opus 4.6–4.8.
         let pricing = load_pricing();
         let o = pricing
             .get("claude-opus-5")

@@ -1,8 +1,68 @@
 {
   "source": "https://docs.anthropic.com/en/docs/about-claude/pricing",
-  "last_verified": "2026-10-20",
+  "last_verified": "2026-12-25",
   "unit": "usd_per_million_tokens",
   "models": {
+    "claude-fable-5-2": {
+      "display_name": "Claude Fable 5.2",
+      "input": 8.0,
+      "output": 40.0,
+      "cache_write_5m": 10.0,
+      "cache_write_1hr": 16.0,
+      "cache_read": 0.2,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "long_context_pricing": null,
+      "tokenizer_note": "Cache reads are 0.025x base input, not the standard 0.1x."
+    },
+    "claude-mythos-5-2": {
+      "display_name": "Claude Mythos 5.2",
+      "input": 8.0,
+      "output": 40.0,
+      "cache_write_5m": 10.0,
+      "cache_write_1hr": 16.0,
+      "cache_read": 0.2,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "long_context_pricing": null,
+      "tokenizer_note": "Limited availability. Cache reads are 0.025x base input, not the standard 0.1x."
+    },
+    "claude-opus-5-6": {
+      "display_name": "Claude Opus 5.6",
+      "input": 4.0,
+      "output": 20.0,
+      "cache_write_5m": 5.0,
+      "cache_write_1hr": 8.0,
+      "cache_read": 0.2,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "long_context_pricing": null,
+      "tokenizer_note": "Cache reads are 0.05x base input, not the standard 0.1x."
+    },
+    "claude-sonnet-5-6": {
+      "display_name": "Claude Sonnet 5.6",
+      "input": 2.0,
+      "output": 10.0,
+      "cache_write_5m": 2.5,
+      "cache_write_1hr": 4.0,
+      "cache_read": 0.1,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "long_context_pricing": null,
+      "tokenizer_note": "Cache reads are 0.05x base input, not the standard 0.1x."
+    },
+    "claude-haiku-5-5": {
+      "display_name": "Claude Haiku 5.5",
+      "input": 0.1,
+      "output": 0.5,
+      "cache_write_5m": 0.125,
+      "cache_write_1hr": 0.2,
+      "cache_read": 0.01,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "long_context_pricing": null,
+      "tokenizer_note": "Rates for prompts up to 100,000 tokens. A request with a longer prompt is billed entirely at $0.50 in / $2.50 out / $0.625 5m / $1 1h / $0.05 read, which long_context_pricing (only the tokens above 200k) cannot express."
+    },
     "claude-sonnet-5-5": {
       "display_name": "Claude Sonnet 5.5",
       "input": 2.0,
@@ -25,7 +85,7 @@
       "max_input_tokens": 1000000,
       "max_output_tokens": 128000,
       "long_context_pricing": null,
-      "tokenizer_note": "DOCUMENTED EXCEPTION: cache reads are 0.025x base input ($0.25/MTok), not the standard 0.1x \u2014 per the pricing page footnote, only Fable 5.1 and Mythos 5.1 get this rate. Otherwise identical to Fable 5 ($10/$50, writes at the standard multipliers). Reliable knowledge cutoff Jun 2026; full 1M context at a flat rate; 128K max output (300K on Batch API with the output-300k beta header). Claude Mythos 5.1 (claude-mythos-5-1, Project Glasswing limited availability) has identical pricing and is invitation-only."
+      "tokenizer_note": "DOCUMENTED EXCEPTION: cache reads are 0.025x base input ($0.25/MTok), not the standard 0.1x \u2014 per the pricing page footnote. Otherwise identical to Fable 5 ($10/$50, writes at the standard multipliers). Reliable knowledge cutoff Jun 2026; full 1M context at a flat rate; 128K max output (300K on Batch API with the output-300k beta header). Claude Mythos 5.1 (claude-mythos-5-1, Project Glasswing limited availability) has identical pricing and is invitation-only."
     },
     "claude-fable-5": {
       "display_name": "Claude Fable 5",
@@ -61,7 +121,7 @@
       "max_input_tokens": 1000000,
       "max_output_tokens": 128000,
       "long_context_pricing": null,
-      "tokenizer_note": "LIMITED AVAILABILITY (invitation-only, Project Glasswing \u2014 https://anthropic.com/glasswing). Released 2026-09-01; shares Claude Fable 5.1's exact specs and pricing. DOCUMENTED EXCEPTION: cache reads are 0.025x base input ($0.25/MTok), not the standard 0.1x \u2014 per the pricing page footnote, only Mythos 5.1 and Fable 5.1 get this rate; writes at the standard multipliers ($12.50 5m / $20 1h). Reliable knowledge cutoff Jun 2026; default effort high; full 1M context at a flat rate; 128K max output. Verified against platform.claude.com/docs/models/mythos-5-1/overview on 2026-10-01."
+      "tokenizer_note": "LIMITED AVAILABILITY (invitation-only, Project Glasswing \u2014 https://anthropic.com/glasswing). Released 2026-09-01; shares Claude Fable 5.1's exact specs and pricing. DOCUMENTED EXCEPTION: cache reads are 0.025x base input ($0.25/MTok), not the standard 0.1x \u2014 per the pricing page footnote; writes at the standard multipliers ($12.50 5m / $20 1h). Reliable knowledge cutoff Jun 2026; default effort high; full 1M context at a flat rate; 128K max output. Verified against platform.claude.com/docs/models/mythos-5-1/overview on 2026-10-01."
     },
     "claude-opus-5-5": {
       "display_name": "Claude Opus 5.5",
@@ -73,7 +133,7 @@
       "max_input_tokens": 1000000,
       "max_output_tokens": 128000,
       "long_context_pricing": null,
-      "tokenizer_note": "DOCUMENTED EXCEPTION: cache reads are 0.05x base input ($0.20/MTok), not the standard 0.1x \u2014 per the pricing page footnote, only Opus 5.5 gets this rate. Cheaper than Opus 5 ($5/$25/$0.50); writes at the standard multipliers ($5 5m / $8 1h). Reliable knowledge cutoff Jun 2026; default effort medium; full 1M context at a flat rate; 128K max output (300K on Batch API with the output-300k beta header). Fast mode available at $8 in / $40 out (research preview). Same Opus-4.7+ tokenizer."
+      "tokenizer_note": "DOCUMENTED EXCEPTION: cache reads are 0.05x base input ($0.20/MTok), not the standard 0.1x \u2014 per the pricing page footnote. Cheaper than Opus 5 ($5/$25/$0.50); writes at the standard multipliers ($5 5m / $8 1h). Reliable knowledge cutoff Jun 2026; default effort medium; full 1M context at a flat rate; 128K max output (300K on Batch API with the output-300k beta header). Fast mode available at $8 in / $40 out (research preview). Same Opus-4.7+ tokenizer."
     },
     "claude-opus-5": {
       "display_name": "Claude Opus 5",
@@ -327,7 +387,7 @@
     "code_execution_free_with_web_search_or_fetch": true,
     "third_party_regional_premium_multiplier": 1.1,
     "third_party_regional_applies_from": "claude-sonnet-4-5-and-later",
-    "notes": "batch_discount applies to both input and output tokens. cache_* multipliers are the standard pattern but there are documented exceptions: Haiku 3 (1.20x write, 0.12x read), Fable 5.1 / Mythos 5.1 cache reads (0.025x vs standard 0.1x), and Opus 5.5 / Sonnet 5.5 cache reads (0.05x). Always use per-model rates from the models table for actual cost calculation. Modifiers stack: e.g. fast mode \u00d7 data residency \u00d7 cache write multiplier."
+    "notes": "batch_discount applies to both input and output tokens. cache_* multipliers are the standard pattern but there are documented exceptions: Haiku 3 (1.20x write, 0.12x read), Fable and Mythos 5.1 / 5.2 cache reads (0.025x vs standard 0.1x), and Opus and Sonnet 5.5 / 5.6 cache reads (0.05x). Always use per-model rates from the models table for actual cost calculation. Modifiers stack: e.g. fast mode \u00d7 data residency \u00d7 cache write multiplier."
   },
   "fast_mode": {
     "claude-opus-5-5": {

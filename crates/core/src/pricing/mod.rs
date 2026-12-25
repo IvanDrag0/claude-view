@@ -16,7 +16,7 @@ pub use calculate::{calculate_cost, calculate_cost_usd, finalize_cost_breakdown}
 pub use extract::extract_usage_tokens;
 pub use foreign::{cost_for_totals, lookup_foreign_pricing};
 pub use loader::load_pricing;
-pub use lookup::{lookup_pricing, resolve_model_alias, resolve_pricing, Family, MatchKind};
+pub use lookup::{lookup_pricing, resolve_model_alias};
 pub use types::{
     CacheStatus, CostBreakdown, ModelPricing, PricingTable, TokenBreakdown, TokenUsage,
 };
@@ -47,4 +47,7 @@ pub use types::{
 ///   Pre-v3, sessions whose model post-dated the pricing table were stored with
 ///   NULL/zero `total_cost_usd` (UI showed "Unavailable"); reindex recomputes
 ///   them with real costs.
-pub const PRICING_VERSION: u32 = 4;
+/// - **v5**: 2026-12-25 - added Fable 5.2, Mythos 5.2, Opus 5.6, Sonnet 5.6 and
+///   Haiku 5.5, and removed the family fallback: it priced those models at an
+///   older release's rates. A version the table does not list has no price.
+pub const PRICING_VERSION: u32 = 5;
