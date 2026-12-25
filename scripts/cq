@@ -177,7 +177,12 @@ exec perl -MFcntl=:flock -MPOSIX=:sys_wait_h -e '
     my $msg = "⏳ cargo queue: waiting for another build";
     $msg .= " ($holder)" if $holder;
     print STDERR "$msg\n";
-    flock($fh, LOCK_EX) or die "flock: $!\n";
+    if ($^O eq "msys" || $^O eq "cygwin") {
+      # In Git Bash a blocked flock never returns if the lock holder is killed, so poll.
+      select(undef, undef, undef, 0.5) until flock($fh, LOCK_EX | LOCK_NB);
+    } else {
+      flock($fh, LOCK_EX) or die "flock: $!\n";
+    }
   }
 
   # Write our identity for other waiters
