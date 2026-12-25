@@ -71,7 +71,16 @@ mod tests {
     #[test]
     fn self_process_has_nonzero_memory() {
         let pid = std::process::id();
-        let mem = process_memory_bytes(pid, 0);
+        // Only macOS measures by itself; elsewhere callers pass sysinfo's RSS.
+        let rss = if cfg!(target_os = "macos") {
+            0
+        } else {
+            let pid = sysinfo::Pid::from_u32(pid);
+            let mut sys = sysinfo::System::new();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            sys.process(pid).unwrap().memory()
+        };
+        let mem = process_memory_bytes(pid, rss);
         assert!(mem > 0, "own process should have non-zero memory");
     }
 

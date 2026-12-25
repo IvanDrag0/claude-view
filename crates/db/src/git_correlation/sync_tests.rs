@@ -591,7 +591,7 @@ async fn test_run_git_sync_empty_db() {
 async fn test_run_git_sync_non_git_dirs() {
     let db = Database::new_in_memory().await.unwrap();
 
-    let tmp = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
     let dir = tmp.path().to_str().unwrap();
 
     seed_git_session(&db, "s1", dir, Some(1000), Some(2000), "/tmp/s1.jsonl").await;

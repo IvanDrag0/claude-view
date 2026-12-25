@@ -4,6 +4,7 @@ use axum::{
     extract::{Path, State},
     Json,
 };
+use claude_view_core::workflow_files::claude_home_dir;
 use std::sync::Arc;
 
 use super::types::{CreateRequest, CreateResponse};
@@ -15,8 +16,7 @@ use crate::{
 /// Read the Claude session ID from ~/.claude/sessions/{pid}.json.
 /// Retained for startup reconciliation (reconcile.rs).
 pub(super) fn resolve_claude_session_id(pid: u32) -> Option<String> {
-    let home = dirs::home_dir()?;
-    let path = home.join(format!(".claude/sessions/{pid}.json"));
+    let path = claude_home_dir()?.join(format!("sessions/{pid}.json"));
     let data = std::fs::read_to_string(path).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&data).ok()?;
     parsed.get("sessionId")?.as_str().map(String::from)
@@ -299,8 +299,7 @@ pub async fn create_session(
 /// Used when Born waiter doesn't fire (tests, watcher down).
 /// Short poll at 50ms intervals, 5s timeout (100 attempts).
 async fn poll_for_session_id(pid: u32) -> Option<String> {
-    let home = dirs::home_dir()?;
-    let path = home.join(format!(".claude/sessions/{pid}.json"));
+    let path = claude_home_dir()?.join(format!("sessions/{pid}.json"));
 
     for _ in 0..100 {
         if let Ok(data) = std::fs::read_to_string(&path)
@@ -391,8 +390,8 @@ pub async fn kill_session(
 
     // Check state + SIGTERM the Claude process directly.
     if let Some(pid) = resolved_pid {
-        let pid_json_exists = dirs::home_dir()
-            .map(|h| h.join(format!(".claude/sessions/{pid}.json")).exists())
+        let pid_json_exists = claude_home_dir()
+            .map(|h| h.join(format!("sessions/{pid}.json")).exists())
             .unwrap_or(false);
         let process_alive = claude_view_server_live_state::is_pid_alive(pid);
         tracing::debug!(

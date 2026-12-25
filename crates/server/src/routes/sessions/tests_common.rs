@@ -373,8 +373,8 @@ fn test_session_path_construction() {
         .with_extension("jsonl");
 
     assert_eq!(
-        session_path.to_string_lossy(),
-        "/Users/user/.claude/projects/Users-user-dev-myproject/abc123-def456.jsonl"
+        session_path,
+        PathBuf::from("/Users/user/.claude/projects/Users-user-dev-myproject/abc123-def456.jsonl")
     );
 }
 

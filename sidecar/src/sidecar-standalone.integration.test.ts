@@ -2,7 +2,7 @@
 // Integration test: proves the sidecar starts and responds to a health check
 // from an isolated temp directory with ONLY dist/ (no node_modules).
 
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { type ChildProcess, execSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -21,7 +21,8 @@ describe('sidecar standalone (no node_modules)', () => {
 
   beforeAll(() => {
     // Build the bundle
-    execFileSync('bun', ['run', 'build'], { cwd: sidecarRoot, stdio: 'pipe' })
+    // Through a shell: `bun` can be a .cmd file on Windows.
+    execSync('bun run build', { cwd: sidecarRoot, stdio: 'pipe' })
 
     // Copy only dist/ into an isolated temp directory
     tempDir = mkdtempSync(join(tmpdir(), 'sidecar-standalone-'))

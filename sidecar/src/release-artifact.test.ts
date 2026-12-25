@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,7 +9,8 @@ const sidecarRoot = resolve(fileURLToPath(import.meta.url), '../..')
 describe('release artifact requirements', () => {
   beforeAll(() => {
     if (!existsSync(resolve(sidecarRoot, 'dist', 'index.js'))) {
-      execFileSync('bun', ['run', 'build'], { cwd: sidecarRoot, stdio: 'pipe' })
+      // Through a shell: `bun` can be a .cmd file on Windows.
+      execSync('bun run build', { cwd: sidecarRoot, stdio: 'pipe' })
     }
   })
 

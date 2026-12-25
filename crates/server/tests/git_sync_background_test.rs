@@ -29,7 +29,13 @@ fn git(path: &std::path::Path, args: &[&str]) {
 
 #[tokio::test]
 async fn periodic_sync_cache_and_manual_refresh_reach_http_status() {
-    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    // Outside any git repository; Windows has no `/tmp`.
+    let temp_root = if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let tmp = tempfile::tempdir_in(temp_root).unwrap();
     let db = Database::new(&tmp.path().join("fixture.db")).await.unwrap();
     git(tmp.path(), &["init", "-b", "main"]);
     git(tmp.path(), &["commit", "--allow-empty", "-m", "first"]);

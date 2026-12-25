@@ -495,14 +495,15 @@ fn base_state_cwd(base: &Value) -> Option<String> {
 }
 
 /// file_editor actions carry an absolute file path whose parent dir is the
-/// best cwd signal available (Go's openHandsActionCwd).
+/// best cwd signal available (Go's openHandsActionCwd). OpenHands runs in a
+/// Linux container, so the path is a Unix one on every host.
 fn action_cwd(tool_name: &str, action: Option<&Value>) -> Option<String> {
     if tool_name != "file_editor" {
         return None;
     }
     let path = action?.get("path")?.as_str()?.trim();
     let p = Path::new(path);
-    if path.is_empty() || !p.is_absolute() {
+    if !path.starts_with('/') && !p.is_absolute() {
         return None;
     }
     p.parent().map(|d| d.to_string_lossy().into_owned())
