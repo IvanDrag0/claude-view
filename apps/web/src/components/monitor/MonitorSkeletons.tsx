@@ -4,6 +4,8 @@
  * so the transition from loading → populated is seamless (zero layout shift).
  */
 
+import { useShowPrices } from '../../hooks/use-show-prices'
+
 // ── Shared skeleton block ───────────────────────
 function Bone({ className }: { className: string }) {
   return <div className={`bg-gray-200 dark:bg-gray-700 rounded ${className}`} />
@@ -58,6 +60,7 @@ function RollupBarSkeleton({ width = 'w-28' }: { width?: string }) {
 
 // ── Session row skeleton (one accordion row) ────
 function SessionRowSkeleton() {
+  const showPrices = useShowPrices()
   return (
     <div className="border-b border-gray-100 dark:border-gray-800">
       <div className="flex items-center gap-2 px-3 py-2">
@@ -72,7 +75,7 @@ function SessionRowSkeleton() {
           <BoneFaint className="h-4 w-8 rounded" />
         </div>
         {/* Cost */}
-        <BoneFaint className="h-3.5 w-10 shrink-0" />
+        {showPrices && <BoneFaint className="h-3.5 w-10 shrink-0" />}
         {/* Proc count */}
         <BoneFaint className="h-4 w-14 rounded-full shrink-0" />
         {/* Turns */}

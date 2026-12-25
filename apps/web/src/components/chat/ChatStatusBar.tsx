@@ -1,3 +1,5 @@
+import { useShowPrices } from '../../hooks/use-show-prices'
+
 function formatTokens(n: number): string {
   return n.toLocaleString('en-US')
 }
@@ -17,6 +19,7 @@ export function ChatStatusBar({
   contextPercent,
   totalCost,
 }: ChatStatusBarProps) {
+  const showPrices = useShowPrices()
   return (
     <div
       className="flex items-center justify-between px-3 py-1 text-xs
@@ -28,7 +31,7 @@ export function ChatStatusBar({
       <span>
         {formatTokens(contextTokens)} / {formatTokens(contextLimit)} ({contextPercent}%)
       </span>
-      {totalCost != null && <span>${totalCost.toFixed(2)} USD</span>}
+      {showPrices && totalCost != null && <span>${totalCost.toFixed(2)} USD</span>}
     </div>
   )
 }

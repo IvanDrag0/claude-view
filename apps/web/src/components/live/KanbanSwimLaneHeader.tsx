@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronRight, FolderOpen, GitBranch } from 'lucide-react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import { OpenInIdeButton } from './OpenInIdeButton'
@@ -20,6 +21,7 @@ export function ProjectHeader({
   isCollapsed,
   onToggle,
 }: ProjectHeaderProps) {
+  const showPrices = useShowPrices()
   const Chevron = isCollapsed ? ChevronRight : ChevronDown
 
   return (
@@ -49,9 +51,11 @@ export function ProjectHeader({
         ({sessionCount})
       </span>
       <OpenInIdeButton projectPath={projectPath} />
-      <span className="ml-auto text-xs font-mono text-gray-500 dark:text-gray-400 tabular-nums shrink-0">
-        {formatCostUsd(totalCostUsd)}
-      </span>
+      {showPrices && (
+        <span className="ml-auto text-xs font-mono text-gray-500 dark:text-gray-400 tabular-nums shrink-0">
+          {formatCostUsd(totalCostUsd)}
+        </span>
+      )}
     </div>
   )
 }

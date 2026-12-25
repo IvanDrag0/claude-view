@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionCard } from './SessionCard'
 import type { LiveSession } from './use-live-sessions'
 
@@ -277,5 +277,47 @@ describe('SessionCard goal', () => {
   it('does NOT render a goal pill when session.goal is null', () => {
     renderCard(createMockSession({ goal: null }))
     expect(screen.queryByText(/finish the e2e/)).not.toBeInTheDocument()
+  })
+})
+
+describe('SessionCard prices', () => {
+  // The first import of the whole settings page can outlast a test's timeout.
+  beforeAll(async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.0.0')
+    vi.stubGlobal('__APP_BUILD_DATE__', '')
+    await import('../SettingsPage')
+  }, 120_000)
+  beforeEach(() => localStorage.clear())
+
+  // A fresh module graph is a page load: the store starts from what localStorage holds.
+  async function loadPage() {
+    vi.resetModules()
+    const { SettingsPage } = await import('../SettingsPage')
+    const { SessionCard } = await import('./SessionCard')
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SettingsPage />
+          <SessionCard session={createMockSession()} currentTime={1_700_000_130} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('prices are off by default', async () => {
+    const { container } = await loadPage()
+    expect(screen.getByRole('switch', { name: 'Show prices' })).not.toBeChecked()
+    expect(container).not.toHaveTextContent('$')
+  })
+
+  it('turning prices on shows them', async () => {
+    const { unmount } = await loadPage()
+    fireEvent.click(screen.getByRole('switch', { name: 'Show prices' }))
+    expect(screen.getByText('$0.42')).toBeInTheDocument()
+
+    unmount()
+    await loadPage()
+    expect(screen.getByRole('switch', { name: 'Show prices' })).toBeChecked()
+    expect(screen.getByText('$0.42')).toBeInTheDocument()
   })
 })

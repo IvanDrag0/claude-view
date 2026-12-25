@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import type { SubAgentInfo } from '../../types/generated/SubAgentInfo'
@@ -63,6 +64,7 @@ function ProgressBar() {
  * Rows are sorted: running first (by startedAt), then completed (by completedAt desc).
  */
 export function SwimLanes({ subAgents, onDrillDown }: SwimLanesProps) {
+  const showPrices = useShowPrices()
   // Sort: Running first (by startedAt asc), then Complete/Error (by completedAt desc)
   const sortedAgents = useMemo(() => {
     const running = subAgents
@@ -87,6 +89,7 @@ export function SwimLanes({ subAgents, onDrillDown }: SwimLanesProps) {
     >
       {sortedAgents.map((agent) => {
         const canDrillDown = !!agent.agentId && !!onDrillDown
+        const costUsd = showPrices ? agent.costUsd : null
 
         return (
           <div
@@ -154,8 +157,8 @@ export function SwimLanes({ subAgents, onDrillDown }: SwimLanesProps) {
               </div>
             ) : (
               <div className="flex items-center gap-1.5 pl-4 text-xs font-mono text-gray-400 dark:text-gray-500">
-                {agent.costUsd != null && <span>{formatCost(agent.costUsd)}</span>}
-                {agent.costUsd != null && agent.durationMs != null && (
+                {costUsd != null && <span>{formatCost(costUsd)}</span>}
+                {costUsd != null && agent.durationMs != null && (
                   <span className="text-gray-300 dark:text-gray-600">&middot;</span>
                 )}
                 {agent.durationMs != null && <span>{formatDuration(agent.durationMs)}</span>}

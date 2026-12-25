@@ -40,6 +40,8 @@ import { LocalAiCard } from './LocalAiCard'
 import { ProviderSettings } from './ProviderSettings'
 import { StorageOverview } from './StorageOverview'
 import { DevicesTab } from './settings/DevicesTab'
+import { PricesSection } from './settings/PricesSection'
+import { SettingsSection } from './settings/SettingsSection'
 import { TelemetrySection } from './TelemetrySection'
 import { SegmentedControl } from './ui/SegmentedControl'
 
@@ -51,34 +53,6 @@ const APP_BUILD_DATE = __APP_BUILD_DATE__
 const GITHUB_REPO = 'tombelieber/claude-view'
 const GITHUB_URL = `https://github.com/${GITHUB_REPO}`
 const PRIVACY_POLICY_URL = 'https://claudeview.ai/privacy'
-
-interface SettingsSectionProps {
-  icon: React.ReactNode
-  title: string
-  children: React.ReactNode
-  className?: string
-}
-
-function SettingsSection({ icon, title, children, className }: SettingsSectionProps) {
-  return (
-    <div
-      className={cn(
-        'bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700',
-        className,
-      )}
-    >
-      <div className="px-5 pt-4 pb-1.5">
-        <div className="flex items-center gap-2">
-          <span className="text-gray-400 dark:text-gray-500">{icon}</span>
-          <h2 className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-            {title}
-          </h2>
-        </div>
-      </div>
-      <div className="px-5 pb-5 pt-1">{children}</div>
-    </div>
-  )
-}
 
 function SectionGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -586,6 +560,7 @@ export function SettingsPage() {
               <AccountSection />
               <LocalAiCard />
               <ProviderSettings cliStatus={systemData?.claudeCli} />
+              <PricesSection />
             </SectionGroup>
 
             {/* ── Data ─────────────────────────────────────────── */}

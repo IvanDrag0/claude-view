@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useAppStore } from '../../store/app-store'
 import { CostBreakdown } from './CostBreakdown'
 import type { LiveSession } from './use-live-sessions'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 describe('CostBreakdown', () => {
   it('renders total cost', () => {

@@ -23,22 +23,20 @@ import {
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useFullInteraction } from '../../hooks/use-full-interaction'
-import { useTeamSidechains } from '../../hooks/use-teams'
-import { formatCostUsd } from '../../lib/format-utils'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { buildSessionUrl } from '../../lib/url-utils'
 import { cleanPreviewText } from '../../utils/get-session-title'
 import { PhaseBadge, PhaseBadgeSkeleton } from '../PhaseBadge'
 import { SourceBadge } from '../shared/SourceBadge'
 import { pickVerb, SessionSpinner } from '../spinner'
 import { ContextGauge } from './ContextGauge'
-import { CostTooltip } from './CostTooltip'
-import { hasUnavailableCost, unavailableCostReason } from './cost-display'
 import { getEffectiveBranch } from './effective-branch'
+import { SessionCardCost } from './SessionCardCost'
 import { sortSubAgentsForCard } from './sort-sub-agents'
 import { TaskProgressList } from './TaskProgressList'
 import type { AgentState } from './types'
 import { GROUP_DEFAULTS, KNOWN_STATES } from './types'
-import { type LiveSession, sessionTotalCost } from './use-live-sessions'
+import type { LiveSession } from './use-live-sessions'
 
 // ─── StateBadge (exported — used by Harness, ListView, TerminalOverlay) ──
 
@@ -383,6 +381,7 @@ export function SessionCard({
   hideProjectBranch,
   showStateBadge,
 }: SessionCardProps) {
+  const showPrices = useShowPrices()
   const [searchParams] = useSearchParams()
   const respond = useInteractionResponder(session.id, session.ownership)
   const fullInteraction = useFullInteraction(session.id, session.pendingInteraction)
@@ -398,17 +397,6 @@ export function SessionCard({
 
   const lastMsg = cleanedLastMessage
   const showLastMsg = lastMsg && lastMsg !== title
-
-  // Fetch sidechain costs for team sessions (team sessions are rare — 1-2 max in any view)
-  const { data: sidechainsData } = useTeamSidechains(
-    session.teamName ?? null,
-    session.teamName ? session.id : null,
-  )
-  const sidechainCostTotal = sidechainsData?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
-  const totalCost = sessionTotalCost(session) + sidechainCostTotal
-  const isCostUnavailable = hasUnavailableCost(totalCost, session.cost, session.tokens.totalTokens)
-  const totalCostLabel = isCostUnavailable ? 'Unavailable' : formatCostUsd(totalCost)
-  const costTitle = isCostUnavailable ? unavailableCostReason(session.cost) : undefined
 
   const isAutonomous = session.agentState.group === 'autonomous'
   const isCompacting = session.agentState.state === 'compacting'
@@ -459,21 +447,7 @@ export function SessionCard({
           ) : null}
           <PlanModeBadge permissionMode={session.permissionMode} />
         </div>
-        <CostTooltip
-          cost={session.cost}
-          cacheStatus={session.cacheStatus}
-          tokens={session.tokens}
-          subAgents={session.subAgents}
-          sidechains={sidechainsData}
-          compactCount={session.compactCount}
-        >
-          <span
-            className="text-sm font-mono text-gray-500 dark:text-gray-400 tabular-nums shrink-0"
-            title={costTitle}
-          >
-            {totalCostLabel}
-          </span>
-        </CostTooltip>
+        {showPrices && <SessionCardCost session={session} />}
       </div>
 
       {/* ── Goal (the session's pinned /goal directive) ── */}

@@ -1,6 +1,7 @@
 import { ArrowUpDown, ChevronDown, Filter, Layers, Loader2, Search, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { IndexingPhase } from '../../hooks/use-indexing-progress'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { LiveSessionFilters } from './live-filter'
 import type { KanbanGroupBy, KanbanSort } from './types'
 
@@ -77,6 +78,7 @@ export function LiveFilterBar({
   onShowClosedChange,
   closedCount = 0,
 }: LiveFilterBarProps) {
+  const showPrices = useShowPrices()
   const [localSearch, setLocalSearch] = useState(filters.search)
   const [openDropdown, setOpenDropdown] = useState<DropdownType>(null)
   const barRef = useRef<HTMLDivElement>(null)
@@ -281,7 +283,7 @@ export function LiveFilterBar({
 
             {openDropdown === 'sort' && (
               <div className="absolute z-20 mt-1 right-0 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg shadow-xl p-2 min-w-44">
-                {SORT_OPTIONS.map((opt) => (
+                {SORT_OPTIONS.filter((opt) => showPrices || opt.value !== 'cost').map((opt) => (
                   <button
                     key={opt.value}
                     type="button"

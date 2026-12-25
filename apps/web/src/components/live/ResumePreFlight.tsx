@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { resolveSessionModel, useAvailableModels } from '../../hooks/use-models'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatModelName } from '../../lib/format-model'
 import type { CostEstimate } from '../../types/control'
 import { DialogContent, DialogOverlay } from '../ui/CenteredDialog'
@@ -39,6 +40,8 @@ function ModelSelect({ model, onChange }: { model: string; onChange: (model: str
 }
 
 export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: ResumePreFlightProps) {
+  const showPrices = useShowPrices()
+
   // Unset until the user picks one; the estimate then uses the session's own model
   const [model, setModel] = useState<string>()
 
@@ -80,7 +83,7 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
 
           {estimate.isLoading && (
             <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-              Loading cost estimate...
+              {showPrices ? 'Loading cost estimate...' : 'Loading session...'}
             </div>
           )}
 
@@ -128,32 +131,35 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
               </div>
 
               {/* Cost Breakdown */}
-              <div className="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-3 space-y-1">
-                {data.has_pricing ? (
-                  <>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600 dark:text-gray-400">First message</span>
-                      <span className="font-mono text-gray-900 dark:text-gray-100">
-                        ${data.first_message_cost?.toFixed(4) ?? '--'}
-                      </span>
+              {showPrices && (
+                <div className="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-3 space-y-1">
+                  {data.has_pricing ? (
+                    <>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-600 dark:text-gray-400">First message</span>
+                        <span className="font-mono text-gray-900 dark:text-gray-100">
+                          ${data.first_message_cost?.toFixed(4) ?? '--'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-600 dark:text-gray-400">
+                          Per follow-up estimate
+                        </span>
+                        <span className="font-mono text-gray-900 dark:text-gray-100">
+                          ${data.per_message_cost?.toFixed(4) ?? '--'}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-sm text-amber-700 dark:text-amber-300">
+                      Cost estimate unavailable for this model (pricing data missing).
                     </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600 dark:text-gray-400">
-                        Per follow-up estimate
-                      </span>
-                      <span className="font-mono text-gray-900 dark:text-gray-100">
-                        ${data.per_message_cost?.toFixed(4) ?? '--'}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-sm text-amber-700 dark:text-amber-300">
-                    Cost estimate unavailable for this model (pricing data missing).
-                  </div>
-                )}
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{data.explanation}</p>
-              </div>
-
+                  )}
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                    {data.explanation}
+                  </p>
+                </div>
+              )}
               {/* Model Selector */}
               <div>
                 <label

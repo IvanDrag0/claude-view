@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { KanbanGroupBy, KanbanSort } from './types'
 import {
   KANBAN_COLLAPSE_STORAGE_KEY,
@@ -198,7 +199,9 @@ function loadSort(): KanbanSort {
 
 export function useKanbanGrouping(sessions: LiveSession[], urlGroupBy: KanbanGroupBy | null) {
   const [groupBy, setGroupByState] = useState<KanbanGroupBy>(() => urlGroupBy ?? loadGroupBy())
-  const [sort, setSortState] = useState<KanbanSort>(loadSort)
+  const [storedSort, setSortState] = useState<KanbanSort>(loadSort)
+  const showPrices = useShowPrices()
+  const sort = storedSort === 'cost' && !showPrices ? 'recent' : storedSort
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapseState)
 
   // Stable order refs: remember the display index of each project/branch so

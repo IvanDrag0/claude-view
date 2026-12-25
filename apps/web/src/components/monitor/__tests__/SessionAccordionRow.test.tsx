@@ -1,10 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../../../store/app-store'
 import type { ClassifiedProcess } from '../../../types/generated/ClassifiedProcess'
 import type { SessionResource } from '../../../types/generated/SessionResource'
 import type { SystemInfo } from '../../../types/generated/SystemInfo'
 import type { LiveSession } from '../../live/use-live-sessions'
 import { SessionAccordionRow } from '../SessionAccordionRow'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 const systemInfo: SystemInfo = {
   hostname: 'test',

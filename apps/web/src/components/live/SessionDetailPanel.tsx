@@ -12,6 +12,7 @@ import {
   FileDiff,
   FileText,
   GitBranch,
+  Hash,
   LayoutDashboard,
   MessageSquare,
   Terminal,
@@ -30,12 +31,12 @@ import { useCommandExecutor } from '../../hooks/use-command-executor'
 import { useFileHistory } from '../../hooks/use-file-history'
 import { usePlanDocuments } from '../../hooks/use-plan-documents'
 import { useSessionDetail } from '../../hooks/use-session-detail'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { useTeamSidechains } from '../../hooks/use-teams'
 import { formatModelName } from '../../lib/format-model'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import { useMonitorStore } from '../../store/monitor-store'
-import { COST_CATEGORY_COLORS } from '../../theme'
 import type { TaskItem } from '../../types/generated/TaskItem'
 import type { TeamTranscriptBlock as GeneratedTeamTranscriptBlock } from '../../types/generated/TeamTranscriptBlock'
 import { cleanPreviewText } from '../../utils/get-session-title'
@@ -56,6 +57,7 @@ import { getEffectiveBranch } from './effective-branch'
 import { PlanTab } from './PlanTab'
 import { ProjectMemorySection } from './ProjectMemorySection'
 import { SessionBadges } from './SessionBadges'
+import { SessionCostCard } from './SessionCostCard'
 import { SubAgentBlockView } from './SubAgentBlockView'
 import { SubAgentPills } from './SubAgentPills'
 import { SwimLanes } from './SwimLanes'
@@ -135,6 +137,8 @@ export function SessionDetailPanel({
   onClose,
   inline,
 }: SessionDetailPanelProps) {
+  const showPrices = useShowPrices()
+
   // Resolve to unified data shape
   // Callers always provide either panelData (history) or session (live) — never neither.
   // biome-ignore lint/style/noNonNullAssertion: callers guarantee panelDataProp or session is always set
@@ -380,9 +384,8 @@ export function SessionDetailPanel({
   const totalCostLabel = hasUnavailableCost(totalCostUsd, data.cost, data.tokens.totalTokens)
     ? 'Unavailable'
     : formatCostUsd(totalCostUsd)
-  const cacheCreation5mTokens = data.tokens?.cacheCreation5mTokens ?? 0
-  const cacheCreation1hrTokens = data.tokens?.cacheCreation1hrTokens ?? 0
-  const hasCacheCreationSplit = cacheCreation5mTokens > 0 || cacheCreation1hrTokens > 0
+
+  const hasCacheCountdown = isLive && (data.lastCacheHitAt || data.cacheStatus !== 'unknown')
 
   // ---- Render ----
   const content = (
@@ -474,9 +477,11 @@ export function SessionDetailPanel({
 
           <div className="flex-1" />
 
-          <span className="text-xs font-mono text-gray-500 dark:text-gray-400 tabular-nums">
-            {totalCostLabel}
-          </span>
+          {showPrices && (
+            <span className="text-xs font-mono text-gray-500 dark:text-gray-400 tabular-nums">
+              {totalCostLabel}
+            </span>
+          )}
           <span className="text-xs text-gray-400 dark:text-gray-500 tabular-nums">
             Turn {data.turnCount}
           </span>
@@ -491,7 +496,9 @@ export function SessionDetailPanel({
         role="tablist"
       >
         {TABS.filter((tab) => tab.id !== 'teams' || hasTeam).map((tab) => {
-          const Icon = tab.icon
+          // Without prices the cost tab still lists the token counts
+          const isTokensTab = tab.id === 'cost' && !showPrices
+          const Icon = isTokensTab ? Hash : tab.icon
           return (
             <button
               type="button"
@@ -510,7 +517,7 @@ export function SessionDetailPanel({
               )}
             >
               <Icon className="w-3.5 h-3.5" />
-              {tab.label}
+              {isTokensTab ? 'Tokens' : tab.label}
             </button>
           )
         })}
@@ -657,63 +664,35 @@ export function SessionDetailPanel({
             )}
 
             {/* ── Cost + Cache (similar density — pair at wider widths, stack at narrow) ── */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-              {/* Cost card (clickable → Cost tab) */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('cost')}
-                className="text-left rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3 hover:bg-gray-100 dark:hover:bg-gray-800/70 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-1.5 mb-2">
-                  <DollarSign className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500" />
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-                    Cost
-                  </span>
-                </div>
-                <div className="text-xl font-mono font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
-                  {totalCostLabel}
-                </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-xs font-mono text-gray-500 dark:text-gray-500 tabular-nums">
-                  <span>In: ${(data.cost?.inputCostUsd ?? 0).toFixed(2)}</span>
-                  <span>Out: ${(data.cost?.outputCostUsd ?? 0).toFixed(2)}</span>
-                  <span>CacheR: ${(data.cost?.cacheReadCostUsd ?? 0).toFixed(2)}</span>
-                  <span>CacheW: ${(data.cost?.cacheCreationCostUsd ?? 0).toFixed(2)}</span>
-                </div>
-                {hasSubAgents && (
-                  <div className="mt-0.5 text-xs font-mono text-gray-400 dark:text-gray-500 tabular-nums">
-                    + {data.subAgents?.length ?? 0} sub-agent
-                    {(data.subAgents?.length ?? 0) !== 1 ? 's' : ''}: ${subAgentCostUsd.toFixed(2)}
-                  </div>
-                )}
-                {hasCacheCreationSplit && (
-                  <div className="mt-0.5 text-xs font-mono text-gray-400 dark:text-gray-500 tabular-nums">
-                    CacheW tokens: 5m {cacheCreation5mTokens.toLocaleString()} · 1h{' '}
-                    {cacheCreation1hrTokens.toLocaleString()}
-                  </div>
-                )}
-                {(data.cost?.cacheSavingsUsd ?? 0) > 0 && (
-                  <div className={`text-xs font-mono ${COST_CATEGORY_COLORS.savings.text} mt-0.5`}>
-                    Saved: ${(data.cost?.cacheSavingsUsd ?? 0).toFixed(2)}
-                  </div>
-                )}
-              </button>
-
-              {/* Cache countdown (live-only — similar weight to cost, pairs well) */}
-              {isLive && (data.lastCacheHitAt || data.cacheStatus !== 'unknown') && (
-                <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3">
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <Timer className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500" />
-                    <span className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-                      Prompt Cache
-                    </span>
-                  </div>
-                  <CacheCountdownBar
-                    lastCacheHitAt={data.lastCacheHitAt ?? null}
-                    cacheStatus={data.cacheStatus}
+            {(showPrices || hasCacheCountdown) && (
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+                {/* Cost card (clickable → Cost tab) */}
+                {showPrices && (
+                  <SessionCostCard
+                    data={data}
+                    totalCostLabel={totalCostLabel}
+                    subAgentCostUsd={subAgentCostUsd}
+                    onClick={() => setActiveTab('cost')}
                   />
-                </div>
-              )}
-            </div>
+                )}
+
+                {/* Cache countdown (live-only — similar weight to cost, pairs well) */}
+                {hasCacheCountdown && (
+                  <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <Timer className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500" />
+                      <span className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
+                        Prompt Cache
+                      </span>
+                    </div>
+                    <CacheCountdownBar
+                      lastCacheHitAt={data.lastCacheHitAt ?? null}
+                      cacheStatus={data.cacheStatus}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* ── Context window (dense content — always full width) ── */}
             <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3">

@@ -1,6 +1,9 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useAppStore } from '../../../store/app-store'
 import { ChatStatusBar } from '../ChatStatusBar'
+
+beforeEach(() => useAppStore.setState({ showPrices: true }))
 
 describe('ChatStatusBar', () => {
   const defaultProps = {

@@ -12,6 +12,9 @@ interface AppState {
   // Theme state
   theme: Theme
 
+  // Price display
+  showPrices: boolean
+
   // Sidebar state
   sidebarCollapsed: boolean
   sidebarWidth: number
@@ -37,6 +40,7 @@ interface AppState {
   toggleCommandPalette: () => void
   setTheme: (theme: Theme) => void
   cycleTheme: () => void
+  setShowPrices: (showPrices: boolean) => void
   toggleSidebar: () => void
   setSidebarWidth: (width: number) => void
   toggleSidebarSection: (
@@ -54,6 +58,7 @@ export const useAppStore = create<AppState>()(
       recentSearches: [],
       isCommandPaletteOpen: false,
       theme: 'system',
+      showPrices: false,
       sidebarCollapsed: false,
       sidebarWidth: 288,
       sidebarTabsCollapsed: false,
@@ -91,6 +96,8 @@ export const useAppStore = create<AppState>()(
           return { theme: THEME_CYCLE[(idx + 1) % THEME_CYCLE.length] }
         }),
 
+      setShowPrices: (showPrices) => set({ showPrices }),
+
       toggleSidebar: () =>
         set((state) => ({
           sidebarCollapsed: !state.sidebarCollapsed,
@@ -123,6 +130,7 @@ export const useAppStore = create<AppState>()(
         recentSearches: state.recentSearches,
         recentLiveCommands: state.recentLiveCommands,
         theme: state.theme,
+        showPrices: state.showPrices,
         sidebarCollapsed: state.sidebarCollapsed,
         sidebarWidth: state.sidebarWidth,
         sidebarTabsCollapsed: state.sidebarTabsCollapsed,

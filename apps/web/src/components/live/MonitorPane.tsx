@@ -1,5 +1,6 @@
 import { Bell, FolderOpen, GitBranch, Loader2, Maximize2, Pause, Pin, X } from 'lucide-react'
 import { type ReactNode, useCallback, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import { cleanPreviewText } from '../../utils/get-session-title'
@@ -95,6 +96,7 @@ export function MonitorPane({
   chatInput,
   permissionCard,
 }: MonitorPaneProps) {
+  const showPrices = useShowPrices()
   const [isHovered, setIsHovered] = useState(false)
 
   const handleDoubleClick = useCallback(() => {
@@ -114,7 +116,7 @@ export function MonitorPane({
 
   const name = projectName(session)
   const ctxPct = contextPercent(session)
-  const cost = formatCost(session)
+  const cost = showPrices ? formatCost(session) : null
 
   return (
     <div
@@ -197,7 +199,7 @@ function FullHeader({
 }: {
   session: LiveSession
   name: string
-  cost: string
+  cost: string | null
   ctxPct: number | null
   isPinned: boolean
   onExpand: () => void
@@ -245,9 +247,11 @@ function FullHeader({
       <div className="flex-1" />
 
       {/* Metrics */}
-      <span className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums flex-shrink-0">
-        {cost}
-      </span>
+      {cost && (
+        <span className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums flex-shrink-0">
+          {cost}
+        </span>
+      )}
       <span
         className={cn(
           'text-xs font-mono tabular-nums flex-shrink-0',
@@ -327,7 +331,7 @@ function CompactHeader({
 }: {
   session: LiveSession
   name: string
-  cost: string
+  cost: string | null
   ctxPct: number | null
   isPinned: boolean
   onExpand: () => void
@@ -353,9 +357,11 @@ function CompactHeader({
       </span>
 
       {/* Cost */}
-      <span className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums flex-shrink-0">
-        {cost}
-      </span>
+      {cost && (
+        <span className="text-xs font-mono text-gray-500 dark:text-[#8B949E] tabular-nums flex-shrink-0">
+          {cost}
+        </span>
+      )}
 
       {/* Context % */}
       <span
