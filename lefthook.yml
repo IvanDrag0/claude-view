@@ -1,4 +1,6 @@
 # Fast staged checks at commit, diff-aware verification at push.
+# The tracked .githooks/ files call Lefthook themselves; keep it from replacing them.
+no_auto_install: true
 pre-commit:
   commands:
     biome:
