@@ -455,17 +455,6 @@ pub fn create_app_full(
         }
     }
 
-    // Phase 2.5: spawn the shared `StatsDelta` writer consumer BEFORE
-    // the live manager starts. The consumer owns the single call to
-    // `upsert_session_stats`; live-tail `process_jsonl_update` try_sends
-    // deltas instead of writing to the legacy `sessions` table.
-    //
-    // Fire-and-forget handle — the task runs for the process lifetime;
-    // tokio shutdown drops the sender, the channel closes, the consumer
-    // exits cleanly.
-    let (stats_delta_tx, _stats_delta_consumer_handle) =
-        claude_view_db::indexer_v2::spawn_delta_consumer(Arc::new(db.clone()));
-
     // CQRS Phase 4 PR 4.2c + 4.8 — kick off a composed rollup rebuild:
     // truncate + replay `session_stats` through Stage C, then fold the
     // pre-aggregated `contribution_snapshots` for Phase-5-blocked line /
@@ -483,15 +472,8 @@ pub fn create_app_full(
     // the snapshot fold writes only the fields Stage C leaves at
     // zero, so the two writers commute under pointwise-sum UPSERT).
     //
-    // Safe to run concurrently with the live Stage C incremental path
-    // above — live deltas see session_count += 1 on first observation;
-    // rebuild's first-observation mode also writes session_count = 1;
-    // the UPSERT pointwise-sum semantics absorb the overlap because
-    // rebuild truncates first.
-    //
     // Logs summary on completion; errors log but do not kill the
-    // task's spawned tokio runtime slot (matches the consumer's
-    // "log + continue" pattern).
+    // task's spawned tokio runtime slot.
     let rebuild_db = Arc::new(db.clone());
     tokio::spawn(async move {
         let started = std::time::Instant::now();
@@ -510,8 +492,7 @@ pub fn create_app_full(
                 error = %e,
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "Stage C startup full_rebuild + snapshot fold failed — \
-                 rollup endpoints will populate incrementally as new \
-                 deltas arrive"
+                 rollup endpoints stay stale or empty until the next start"
             ),
         }
     });
@@ -584,7 +565,6 @@ pub fn create_app_full(
         tmux.clone(),
         born_waiters.clone(),
         auth_session_holder.clone(),
-        stats_delta_tx,
     );
 
     // Hook registration deferred — caller must invoke register_hooks()
@@ -624,6 +604,7 @@ pub fn create_app_full(
             &claude_view_core::discovery::claude_projects_dirs_or_empty(),
             &home.join(".claude-backup").join("machines"),
         );
+        catalog.rebuild_archived(&claude_view_core::paths::archive_dir());
         tracing::info!(
             sessions = catalog.len(),
             "JSONL-first session catalog populated"
@@ -745,9 +726,7 @@ pub fn create_app_full(
         state.shutdown.clone(),
     );
 
-    // Spawn JSONL-first session catalog reconcile loop.
-    // Re-walks live + backup dirs every 5s to pick up new/modified sessions.
-    // At 283ms per walk (8,564 sessions), this is 5.7% CPU duty cycle — acceptable.
+    // Re-walk the session folders every 5s to pick up new, changed and moved sessions.
     {
         let catalog = state.session_catalog.clone();
         let mut shutdown = state.shutdown.clone();
@@ -761,6 +740,7 @@ pub fn create_app_full(
                 tokio::select! {
                     _ = interval.tick() => {
                         let _ = catalog.rebuild_from_filesystem_multi(&live_roots, &backup_root);
+                        catalog.rebuild_archived(&claude_view_core::paths::archive_dir());
                     }
                     _ = shutdown.changed() => {
                         tracing::debug!("Session catalog reconcile loop shutting down");

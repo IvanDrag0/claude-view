@@ -225,8 +225,7 @@ mod upsert_tests {
             .await
             .unwrap();
 
-        // Verify the session_stats header defaults are sensible so the StatsDelta
-        // writer can ON CONFLICT UPDATE them later without a NOT NULL collision.
+        // Verify the session_stats header columns have sensible values.
         let (hash, source_size, parser_version, stats_version, bash_count, mtime): (
             Vec<u8>,
             i64,
@@ -253,14 +252,11 @@ mod upsert_tests {
     }
 
     #[tokio::test]
-    async fn session_stats_from_parsed_preserves_statsdelta_header_on_conflict() {
+    async fn session_stats_from_parsed_leaves_breakdown_columns_on_conflict() {
         use super::super::execute_upsert_session_stats_from_parsed;
 
         let db = Database::new_in_memory().await.unwrap();
 
-        // Pretend the StatsDelta writer arrived first and recorded authoritative
-        // header + incremental stats (line_count, per_model_tokens_json,
-        // invocation_counts, cache_creation_5m/1hr).
         sqlx::query(
             r#"INSERT INTO session_stats (
                 session_id, source_content_hash, source_size, source_inode, source_mid_hash,
@@ -282,10 +278,7 @@ mod upsert_tests {
         .await
         .unwrap();
 
-        // Now write from ParsedSession — should NOT touch the StatsDelta-owned
-        // fields (source_content_hash, source_inode, source_mid_hash,
-        // line_count, cache_creation_5m/1hr, per_model_tokens_json,
-        // invocation_counts).
+        // `ParsedSession` has no field for the columns read below.
         let session = make_parsed_session("sess-7h2-c", 42);
         execute_upsert_session_stats_from_parsed(db.pool(), &session)
             .await
@@ -320,7 +313,7 @@ mod upsert_tests {
         assert_eq!(pm_json, r#"{"claude-opus":{"in":100}}"#);
         assert_eq!(inv, r#"{"Read":2}"#);
 
-        // But the Phase 7.h fields MUST have been written.
+        // The parsed fields are written.
         let project_display_name: (String,) =
             sqlx::query_as("SELECT project_display_name FROM session_stats WHERE session_id = ?")
                 .bind("sess-7h2-c")

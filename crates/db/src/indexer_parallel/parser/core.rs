@@ -46,7 +46,6 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
     let type_queue_op = memmem::Finder::new(b"\"type\":\"queue-operation\"");
     let type_file_snap = memmem::Finder::new(b"\"type\":\"file-history-snapshot\"");
     // Progress subtype detectors
-    let subtype_agent = memmem::Finder::new(b"\"type\":\"agent_progress\"");
     let subtype_bash = memmem::Finder::new(b"\"type\":\"bash_progress\"");
     let subtype_hook = memmem::Finder::new(b"\"type\":\"hook_progress\"");
     let subtype_mcp = memmem::Finder::new(b"\"type\":\"mcp_progress\"");
@@ -172,9 +171,7 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
         // SIMD fast path: lightweight types that don't need full JSON parse
         if type_progress.find(line).is_some() {
             diag.lines_progress += 1;
-            if subtype_agent.find(line).is_some() {
-                result.deep.agent_spawn_count += 1;
-            } else if subtype_bash.find(line).is_some() {
+            if subtype_bash.find(line).is_some() {
                 result.deep.bash_progress_count += 1;
             } else if subtype_hook.find(line).is_some() {
                 result.deep.hook_progress_count += 1;
@@ -224,6 +221,7 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
                 last_user_content = Some(content.clone());
 
                 if is_real_user_input {
+                    result.deep.user_prompt_count += 1;
                     let current_ts = extract_timestamp_from_bytes(line, &timestamp_finder);
                     if let (Some(start_ts), Some(end_ts)) =
                         (result.deep.current_turn_start_ts, last_timestamp)
@@ -344,8 +342,10 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
                 user_count += 1;
                 let is_tool_result = tool_result_finder.find(line).is_some();
                 let fallback_user_ts = extract_timestamp_from_value(&value);
+                // Compact again: the finders match no spaced JSON.
+                let compact = value.to_string();
                 if let Some(content) =
-                    extract_first_text_content(line, &content_finder, &text_finder)
+                    extract_first_text_content(compact.as_bytes(), &content_finder, &text_finder)
                 {
                     let has_interactive_tool_result_marker =
                         value.get("toolUseResult").is_some_and(|tr| {
@@ -364,6 +364,7 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
                     last_user_content = Some(content.clone());
 
                     if is_real_user_input {
+                        result.deep.user_prompt_count += 1;
                         let current_ts = fallback_user_ts;
                         if let (Some(start_ts), Some(end_ts)) =
                             (result.deep.current_turn_start_ts, last_timestamp)
@@ -446,7 +447,6 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
                     .and_then(|t| t.as_str())
                     .unwrap_or("");
                 match data_type {
-                    "agent_progress" => result.deep.agent_spawn_count += 1,
                     "bash_progress" => result.deep.bash_progress_count += 1,
                     "hook_progress" => {
                         result.deep.hook_progress_count += 1;
@@ -496,7 +496,6 @@ pub fn parse_bytes(data: &[u8]) -> ParseResult {
         .map(|c| truncate(&c, 200))
         .unwrap_or_default();
     result.deep.first_user_prompt = first_user_content.map(|c| truncate(&c, 500));
-    result.deep.user_prompt_count = user_count;
     result.deep.api_call_count = unique_api_call_count;
     result.deep.tool_call_count = tool_call_count;
 

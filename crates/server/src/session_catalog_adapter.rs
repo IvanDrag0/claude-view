@@ -9,9 +9,8 @@
 //! `SessionCatalog` so it can fall back gracefully on rows with NULL
 //! project_id / file_path. Rows indexed before migration 66 stay NULL
 //! until the next re-index; in the meantime the adapter looks them up
-//! from the in-memory map and fills in the gap. A one-shot
-//! `full_rebuild` at startup (Phase 2 exit gate, shipped) typically
-//! clears this in minutes.
+//! from the in-memory map and fills in the gap. The startup scan
+//! typically clears this in minutes.
 //!
 //! CQRS Phase 7.d — the `CLAUDE_VIEW_USE_LEGACY_SESSIONS_READ` env-var
 //! escape hatch has been retired now that session_stats reads are soak-
@@ -128,7 +127,7 @@ impl SessionCatalogAdapter {
             }
             // else: drop the row — it's NULL in both sources, so it
             // effectively doesn't exist yet from the reader's point of
-            // view. Fsnotify + full_rebuild converge within minutes.
+            // view. The live indexer and the scans converge within minutes.
         }
         out
     }

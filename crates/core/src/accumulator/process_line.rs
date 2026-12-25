@@ -281,6 +281,9 @@ impl SessionAccumulator {
                 };
 
                 agent.agent_id = result.agent_id.clone();
+                if result.model.is_some() {
+                    agent.model = result.model.clone();
+                }
 
                 if let Some(status) = terminal_status {
                     agent.status = status;
@@ -296,7 +299,7 @@ impl SessionAccumulator {
                     // Compute cost from sub-agent token usage via pricing table.
                     // Threads nested cache_creation.{5m,1h} breakdown through so
                     // 1hr-caching costs are charged at the 1hr rate.
-                    if let Some(model) = self.model.as_deref() {
+                    if let Some(model) = agent.model.as_deref().or(self.model.as_deref()) {
                         let sub_tokens = TokenUsage {
                             input_tokens: result.usage_input_tokens.unwrap_or(0),
                             output_tokens: result.usage_output_tokens.unwrap_or(0),

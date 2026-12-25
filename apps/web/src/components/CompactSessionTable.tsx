@@ -38,8 +38,10 @@ interface BadgeData {
   satisfaction?: string | null
 }
 
+type TableSession = SessionInfo & { archived?: boolean }
+
 interface CompactSessionTableProps {
-  sessions: SessionInfo[]
+  sessions: TableSession[]
   liveSessionIds?: Set<string>
   onSort: (column: SortColumn) => void
   sortColumn: SortColumn
@@ -94,13 +96,13 @@ function sessionUrl(session: SessionInfo): string {
 
 // --- Column definitions ---
 
-const columnHelper = createColumnHelper<SessionInfo>()
+const columnHelper = createColumnHelper<TableSession>()
 
 function buildColumns(
   badges: Record<string, BadgeData> | undefined,
   liveSessionIds?: Set<string>,
   // biome-ignore lint/suspicious/noExplicitAny: TanStack Table ColumnDef is invariant on TValue; `any` is idiomatic when mixing accessor + display columns
-): ColumnDef<SessionInfo, any>[] {
+): ColumnDef<TableSession, any>[] {
   return [
     columnHelper.display({
       id: 'weight',
@@ -497,7 +499,7 @@ export function CompactSessionTable({
                     onSelect={() => onArchive?.(row.original.id)}
                   >
                     <Archive className="w-4 h-4" />
-                    Archive session
+                    {row.original.archived ? 'Unarchive session' : 'Archive session'}
                   </ContextMenu.Item>
                 </ContextMenu.Content>
               </ContextMenu.Portal>

@@ -554,13 +554,16 @@ This is the body content.
         fs::write(memory_dir.join("note.md"), "Body text.").unwrap();
         fs::write(tmp.path().join(".credentials.json"), "{}").unwrap();
         fs::write(tmp.path().join("settings.json"), "{}").unwrap();
+        fs::write(tmp.path().join("CLAUDE.md"), "Private.").unwrap();
+        fs::write(memory_dir.join("note.json"), "{}").unwrap();
 
         let entry = read_memory_file(tmp.path(), "projects/app/memory/note.md").unwrap();
         assert_eq!(entry.body, "Body text.");
         for path in [
             ".credentials.json",
             "settings.json",
-            "projects/app/memory/../../../settings.json",
+            "projects/app/memory/../../../CLAUDE.md",
+            "projects/app/memory/note.json",
         ] {
             assert_eq!(read_memory_file(tmp.path(), path), None, "{path}");
         }

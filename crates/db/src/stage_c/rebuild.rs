@@ -1,36 +1,20 @@
-//! Stage C full rebuild — read every `session_stats` row and apply it
-//! as a first-observation delta into every rollup table.
+//! Full rebuild of the rollup tables from `session_stats`, run at startup.
 //!
-//! Design §6.2 requires full rebuild on startup AND on Stage C task
-//! panic (SOTA §7.6 Wave 3 C2). Until the server-startup wiring lands
-//! (Phase 4b), this function is called by tests and by the ops path
-//! once rollups are enabled.
-//!
-//! The rebuild:
-//! 1. `TRUNCATE` every rollup table (synthetic `DELETE FROM`) so stale
-//!    rows from prior runs cannot double-count.
-//! 2. SELECT every row from `session_stats`, ordered by `session_id`
-//!    so deterministic ordering survives debugging.
-//! 3. For each row, synthesize a `StatsDelta` with `old = None`
-//!    (first-observation semantics → cumulative fields become
-//!    absolute values), then call `apply_stats_delta`.
-//! 4. Return a summary.
-//!
-//! Note: this is explicitly NOT a performance-critical path. Expected
-//! use is "startup on a few thousand sessions" — 4.8k at this repo.
-//! Stage C incremental takes over for steady-state; rebuild is the
-//! safety net.
+//! One write transaction empties every rollup table and adds the contribution
+//! of every session that is not archived, so readers and other writers see the
+//! rows from before or after it, never a half-built state.
 
-use claude_view_core::session_stats::SessionStats;
-use sqlx::{Row, SqlitePool};
+use sqlx::SqlitePool;
 
-use crate::indexer_v2::{DeltaSource, StatsDelta};
-use crate::stage_c::consumer::{apply_stats_delta, StageCError};
+use crate::stage_c::consumer::{
+    apply_contribution, SessionContribution, StageCError, CONTRIBUTION_SQL,
+};
+use crate::stage_c::drainer::drain_all_tx;
 
 /// Summary of a full rebuild run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RebuildSummary {
-    /// Number of `session_stats` rows observed.
+    /// Number of sessions read from `session_stats`, archived ones left out.
     pub rows_observed: u64,
     /// Number of rows that contributed to rollups. Equals
     /// `rows_observed` once the tests are green; the count exists to
@@ -38,96 +22,44 @@ pub struct RebuildSummary {
     pub rows_applied: u64,
 }
 
-/// Truncate every rollup table + re-fold from `session_stats`.
-///
-/// Runs every rollup-table `DELETE FROM` and every `apply_stats_delta`
-/// serially within a single sqlx connection. No explicit transaction
-/// — rebuild is idempotent by construction (re-truncate + re-apply is
-/// the same end state) and SQLite's WAL handles the all-or-nothing
-/// scope at connection-pool granularity.
+/// Empty every rollup table and fill it again from `session_stats`.
 pub async fn full_rebuild_from_session_stats(
     pool: &SqlitePool,
 ) -> Result<RebuildSummary, StageCError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // The replay reads the flags themselves: a delta left pending would count twice.
+    drain_all_tx(&mut tx).await?;
     for table in ROLLUP_TABLES {
         let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await?;
     }
 
-    // `session_stats.first_message_at` / `last_message_at` are INTEGER
-    // (unix seconds) in the production schema (migration 64). The
-    // in-memory `SessionStats` struct carries them as ISO strings
-    // (`Option<String>`). We do the cheap round-trip here — rebuild is
-    // O(N) session_stats scan, the cost is negligible vs the 12 UPSERTs
-    // per session that follow.
-    let rows = sqlx::query(
-        "SELECT session_id, total_input_tokens, total_output_tokens,
-                cache_read_tokens, cache_creation_tokens,
-                user_prompt_count, duration_seconds,
-                first_message_at, last_message_at,
-                primary_model, git_branch,
-                project_id, file_path, is_compressed, source_mtime,
-                source_content_hash, source_size
-         FROM session_stats
-         ORDER BY session_id",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    fn unix_to_iso(ts: Option<i64>) -> Option<String> {
-        ts.and_then(|t| jiff::Timestamp::from_second(t).ok())
-            .map(claude_view_types::timestamp::format_utc)
+    let sql = format!(
+        "{CONTRIBUTION_SQL} WHERE session_id NOT IN
+             (SELECT session_id FROM session_flags WHERE archived_at IS NOT NULL)"
+    );
+    let contributions: Vec<SessionContribution> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_all(&mut *tx)
+        .await?;
+    for contribution in &contributions {
+        apply_contribution(&mut tx, contribution, 1).await?;
     }
+    tx.commit().await?;
 
-    let mut summary = RebuildSummary {
-        rows_observed: 0,
-        rows_applied: 0,
-    };
-    for row in &rows {
-        summary.rows_observed += 1;
-        let delta = StatsDelta {
-            session_id: row.try_get::<String, _>("session_id")?,
-            source_content_hash: row
-                .try_get::<Vec<u8>, _>("source_content_hash")
-                .unwrap_or_default(),
-            source_size: row.try_get::<i64, _>("source_size").unwrap_or(0),
-            source_inode: None,
-            source_mid_hash: None,
-            project_id: row
-                .try_get::<Option<String>, _>("project_id")?
-                .unwrap_or_default(),
-            source_file_path: row
-                .try_get::<Option<String>, _>("file_path")?
-                .unwrap_or_default(),
-            is_compressed: row.try_get::<i64, _>("is_compressed").unwrap_or(0) != 0,
-            source_mtime: row.try_get::<Option<i64>, _>("source_mtime")?.unwrap_or(0),
-            stats: SessionStats {
-                total_input_tokens: row.try_get::<i64, _>("total_input_tokens")? as u64,
-                total_output_tokens: row.try_get::<i64, _>("total_output_tokens")? as u64,
-                cache_read_tokens: row.try_get::<i64, _>("cache_read_tokens")? as u64,
-                cache_creation_tokens: row.try_get::<i64, _>("cache_creation_tokens")? as u64,
-                user_prompt_count: row.try_get::<i64, _>("user_prompt_count")? as u32,
-                duration_seconds: row.try_get::<i64, _>("duration_seconds")? as u32,
-                first_message_at: unix_to_iso(row.try_get::<Option<i64>, _>("first_message_at")?),
-                last_message_at: unix_to_iso(row.try_get::<Option<i64>, _>("last_message_at")?),
-                primary_model: row.try_get::<Option<String>, _>("primary_model")?,
-                git_branch: row.try_get::<Option<String>, _>("git_branch")?,
-                ..Default::default()
-            },
-            old: None,
-            seq: 0,
-            source: DeltaSource::Indexer,
-        };
-        apply_stats_delta(pool, &delta).await?;
-        summary.rows_applied += 1;
-    }
-    Ok(summary)
+    let rows = contributions.len() as u64;
+    Ok(RebuildSummary {
+        rows_observed: rows,
+        rows_applied: rows,
+    })
 }
 
 /// Names of every rollup table in canonical order. Hand-listed
 /// instead of re-parsed from `STATEMENTS` so a schema rename can't
 /// silently unmatch here. If `TABLE_COUNT` grows this list must too;
 /// `test_rebuild_touches_every_rollup_table` catches the mismatch.
-const ROLLUP_TABLES: &[&str] = &[
+pub(crate) const ROLLUP_TABLES: &[&str] = &[
     "daily_global_stats",
     "daily_project_stats",
     "daily_branch_stats",
@@ -148,45 +80,11 @@ const ROLLUP_TABLES: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Database;
     use claude_view_stats_rollup::stats_core::{self, select_range_daily_global_stats};
 
     async fn setup_pool_with_rollups() -> SqlitePool {
-        // Schema matches the production session_stats shape from
-        // migrations 64 + 66 — specifically first_message_at /
-        // last_message_at are INTEGER (unix seconds), not TEXT. Keep
-        // this in sync if either migration adds a column.
-        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql(
-            r"CREATE TABLE session_stats (
-                session_id TEXT PRIMARY KEY,
-                source_content_hash BLOB NOT NULL,
-                source_size INTEGER NOT NULL,
-                parser_version INTEGER NOT NULL DEFAULT 0,
-                stats_version INTEGER NOT NULL DEFAULT 0,
-                indexed_at INTEGER NOT NULL DEFAULT 0,
-                total_input_tokens INTEGER NOT NULL DEFAULT 0,
-                total_output_tokens INTEGER NOT NULL DEFAULT 0,
-                cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-                cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
-                user_prompt_count INTEGER NOT NULL DEFAULT 0,
-                duration_seconds INTEGER NOT NULL DEFAULT 0,
-                first_message_at INTEGER,
-                last_message_at INTEGER,
-                primary_model TEXT,
-                git_branch TEXT,
-                project_id TEXT,
-                file_path TEXT,
-                is_compressed INTEGER NOT NULL DEFAULT 0,
-                source_mtime INTEGER
-            )",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        for sql in stats_core::migrations::STATEMENTS {
-            sqlx::raw_sql(*sql).execute(&pool).await.unwrap();
-        }
-        pool
+        Database::new_in_memory().await.unwrap().pool().clone()
     }
 
     #[tokio::test]

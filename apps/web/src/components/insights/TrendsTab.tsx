@@ -1,6 +1,7 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { TimeRange } from '../../hooks/use-insights'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import {
   type TrendsGranularity,
   type TrendsMetric,
@@ -100,7 +101,9 @@ function TrendsSkeleton() {
 // ============================================================================
 
 export function TrendsTab({ timeRange }: TrendsTabProps) {
-  const [metric, setMetric] = useState<TrendsMetric>('reedit_rate')
+  const [selectedMetric, setMetric] = useState<TrendsMetric>('reedit_rate')
+  const showPrices = useShowPrices()
+  const metric = selectedMetric === 'cost_per_line' && !showPrices ? 'reedit_rate' : selectedMetric
   const [granularity, setGranularity] = useState<TrendsGranularity>(defaultGranularity(timeRange))
 
   const query = useMemo(() => mapTimeRangeToQuery(timeRange), [timeRange])

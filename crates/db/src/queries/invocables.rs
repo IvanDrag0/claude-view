@@ -57,7 +57,7 @@ impl Database {
 
     // CQRS Phase 6.4: `batch_insert_invocations` retired along with the
     // `invocations` table (migration 87). Per-invocable counts live on
-    // `session_stats.invocation_counts` (JSON, written by indexer_v2).
+    // `session_stats.invocation_counts` (JSON, written by indexer_parallel).
 
     /// List all invocables with their invocation counts.
     ///

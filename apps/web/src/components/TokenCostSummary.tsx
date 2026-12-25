@@ -1,4 +1,5 @@
 import { type TimeRangeParams, useAIGenerationStats } from '../hooks/use-ai-generation'
+import { useShowPrices } from '../hooks/use-show-prices'
 import { CostBreakdownCard } from './CostBreakdownCard'
 import { TokenBreakdown } from './TokenBreakdown'
 
@@ -16,13 +17,14 @@ interface TokenCostSummaryProps {
  * query key with AIGenerationStats below — TanStack dedupes, so it's one fetch.
  */
 export function TokenCostSummary({ timeRange, project, branch }: TokenCostSummaryProps) {
+  const showPrices = useShowPrices()
   const { data: stats, isLoading } = useAIGenerationStats(timeRange, project, branch)
 
-  if (isLoading) return <TokenCostSummarySkeleton />
+  if (isLoading) return <TokenCostSummarySkeleton groups={showPrices ? [0, 1] : [0]} />
   if (!stats) return null
 
   const hasTokenData = stats.totalInputTokens > 0 || stats.totalOutputTokens > 0
-  const hasCostData = stats.cost ? stats.cost.totalCostUsd > 0 : false
+  const hasCostData = showPrices && stats.cost ? stats.cost.totalCostUsd > 0 : false
 
   if (!hasTokenData && !hasCostData) return null
 
@@ -42,10 +44,10 @@ export function TokenCostSummary({ timeRange, project, branch }: TokenCostSummar
   )
 }
 
-function TokenCostSummarySkeleton() {
+function TokenCostSummarySkeleton({ groups }: { groups: number[] }) {
   return (
     <div className="space-y-4 sm:space-y-6 animate-pulse">
-      {[0, 1].map((group) => (
+      {groups.map((group) => (
         <div key={group} className="space-y-3">
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4 sm:p-6">
             <div className="h-3 w-40 bg-gray-200 dark:bg-gray-700 rounded mb-3" />

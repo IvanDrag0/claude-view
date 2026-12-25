@@ -16,6 +16,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import type { SessionInfo } from '../hooks/use-projects'
+import { useShowPrices } from '../hooks/use-show-prices'
 import { useTeamDetail, useTeamForSession, useTeamSidechains } from '../hooks/use-teams'
 import { formatCostUsd, formatNumber } from '../lib/format-utils'
 import { computeWeight, weightBorderClass } from '../lib/session-weight'
@@ -53,7 +54,7 @@ interface ExtendedSessionInfo extends SessionInfo {
 }
 
 interface SessionCardProps {
-  session: ExtendedSessionInfo | null | undefined
+  session: (ExtendedSessionInfo & { archived?: boolean }) | null | undefined
   isSelected?: boolean
   isLive?: boolean
   projectDisplayName?: string | null
@@ -183,6 +184,7 @@ export function SessionCard({
   onSelectToggle,
 }: SessionCardProps) {
   // Hooks must be called BEFORE early return to satisfy Rules of Hooks
+  const showPrices = useShowPrices()
   const teamMatch = useTeamForSession(session?.id)
   const { data: teamDetail } = useTeamDetail(teamMatch?.name ?? null)
   // Fetch sidechain costs for team sessions (team sessions are rare — 1-2 max)
@@ -228,14 +230,8 @@ export function SessionCard({
 
   // Cost (include sidechain cost for team sessions)
   const sidechainCostTotal = sidechainsData?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
-  const baseCost = session?.totalCostUsd ?? null
-  const totalCostUsd =
-    baseCost !== null
-      ? baseCost + sidechainCostTotal
-      : sidechainCostTotal > 0
-        ? sidechainCostTotal
-        : null
-  const hasCost = totalCostUsd !== null && totalCostUsd > 0
+  const totalCostUsd = (session.totalCostUsd ?? 0) + sidechainCostTotal
+  const hasCost = showPrices && totalCostUsd > 0
 
   // Theme 3: Contribution metrics (optional, populated by deep index)
   const workType = session?.workType ?? null
@@ -302,7 +298,7 @@ export function SessionCard({
                 onArchive(session.id)
               }}
               className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700"
-              title="Archive session"
+              title={session.archived ? 'Unarchive session' : 'Archive session'}
             >
               <Archive className="w-4 h-4 text-gray-500" />
             </button>
@@ -387,7 +383,7 @@ export function SessionCard({
                   <span className="text-gray-300 dark:text-gray-600">|</span>
                   <span className="inline-flex items-center gap-0.5 font-medium text-amber-600 dark:text-amber-400">
                     <DollarSign className="w-3 h-3" />
-                    {formatCostUsd(totalCostUsd!).replace('$', '')}
+                    {formatCostUsd(totalCostUsd).replace('$', '')}
                   </span>
                 </>
               )}
@@ -630,7 +626,7 @@ export function SessionCard({
             onSelect={() => onArchive?.(session.id)}
           >
             <Archive className="w-4 h-4" />
-            Archive session
+            {session.archived ? 'Unarchive session' : 'Archive session'}
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu.Portal>

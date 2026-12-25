@@ -138,11 +138,11 @@ pub async fn trigger_deep_index(State(state): State<Arc<AppState>>) -> ApiResult
                         }
                         // Record sync metrics
                         record_sync("deep", duration, Some(indexed_count as u64));
-                        // Prune sessions whose JSONL files no longer exist on disk
+                        // Forget the indexing state of JSONL files that no longer exist on disk
                         if let Err(e) =
-                            claude_view_db::indexer_parallel::prune_stale_sessions(&db).await
+                            claude_view_db::indexer_parallel::prune_indexer_state(&db).await
                         {
-                            tracing::warn!(error = %e, "Failed to prune stale sessions after rebuild");
+                            tracing::warn!(error = %e, "Failed to prune indexer state after rebuild");
                         }
                     }
                     Err(e) => {

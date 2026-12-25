@@ -14,6 +14,15 @@ interface CostBreakdownProps {
   sidechains?: TeamMemberSidechain[]
 }
 
+function agentTokens(a: SubAgentInfo): number {
+  return (
+    (a.inputTokens ?? 0) +
+    (a.outputTokens ?? 0) +
+    (a.cacheReadTokens ?? 0) +
+    (a.cacheCreationTokens ?? 0)
+  )
+}
+
 export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreakdownProps) {
   const showPrices = useShowPrices()
   const subAgentTotal = subAgents?.reduce((sum, a) => sum + (a.costUsd ?? 0), 0) ?? 0
@@ -34,6 +43,11 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
   // What it would cost without caching (add savings back)
   const uncachedTotal = grandTotal + (cost.cacheSavingsUsd ?? 0)
   const uncachedRate = totalTokens > 0 ? (uncachedTotal / totalTokens) * 1_000_000 : 0
+
+  // With prices off a row holds only token counts, so a row without them is left out.
+  const agentRows = (subAgents ?? []).filter((a) =>
+    showPrices ? (a.costUsd ?? 0) > 0 : agentTokens(a) > 0,
+  )
 
   return (
     <div className="space-y-4 p-4">
@@ -157,7 +171,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
       )}
 
       {/* Sub-agent breakdown */}
-      {subAgents && subAgents.length > 0 && (
+      {agentRows.length > 0 && (
         <div className="border-t border-gray-200 dark:border-gray-800 pt-3 space-y-2">
           <h4 className="text-xs font-medium text-gray-500 uppercase tracking-wide">
             {showPrices ? 'Cost by Agent' : 'Tokens by Agent'}
@@ -169,40 +183,28 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
               valueText={showUnavailableMainAgent ? 'Unavailable' : undefined}
             />
           )}
-          {subAgents
-            .filter((a) => !showPrices || (a.costUsd != null && a.costUsd > 0))
-            .map((a) => {
-              const modelHint = a.model ? ` (${a.model})` : ''
-              const hasTokens =
-                a.inputTokens != null ||
-                a.outputTokens != null ||
-                a.cacheReadTokens != null ||
-                a.cacheCreationTokens != null
-              const totalTokens =
-                (a.inputTokens ?? 0) +
-                (a.outputTokens ?? 0) +
-                (a.cacheReadTokens ?? 0) +
-                (a.cacheCreationTokens ?? 0)
-              return (
-                <div key={a.toolUseId} className="space-y-0.5">
-                  <CostRow
-                    label={`${a.agentType}${modelHint}: ${a.description}`}
-                    value={a.costUsd ?? 0}
-                  />
-                  {hasTokens && totalTokens > 0 && (
-                    <div className="ml-4 text-xs text-gray-400 dark:text-gray-500 font-mono tabular-nums">
-                      {[
-                        a.inputTokens ? `${formatTokenCount(a.inputTokens)} in` : null,
-                        a.outputTokens ? `${formatTokenCount(a.outputTokens)} out` : null,
-                        a.cacheReadTokens ? `${formatTokenCount(a.cacheReadTokens)} cache` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+          {agentRows.map((a) => {
+            const modelHint = a.model ? ` (${a.model})` : ''
+            return (
+              <div key={a.toolUseId} className="space-y-0.5">
+                <CostRow
+                  label={`${a.agentType}${modelHint}: ${a.description}`}
+                  value={a.costUsd ?? 0}
+                />
+                {agentTokens(a) > 0 && (
+                  <div className="ml-4 text-xs text-gray-400 dark:text-gray-500 font-mono tabular-nums">
+                    {[
+                      a.inputTokens ? `${formatTokenCount(a.inputTokens)} in` : null,
+                      a.outputTokens ? `${formatTokenCount(a.outputTokens)} out` : null,
+                      a.cacheReadTokens ? `${formatTokenCount(a.cacheReadTokens)} cache` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
 
@@ -247,7 +249,9 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
                 {showPrices ? 'Cost by Member' : 'Tokens by Member'}
               </h4>
               {[...byMember.entries()]
-                .filter(([, m]) => !showPrices || m.cost > 0)
+                .filter(([, m]) =>
+                  showPrices ? m.cost > 0 : m.inputTokens + m.outputTokens + m.cacheReadTokens > 0,
+                )
                 .sort((a, b) => (showPrices ? b[1].cost - a[1].cost : 0))
                 .map(([name, m]) => {
                   const modelHint = m.model ? ` (${m.model})` : ''

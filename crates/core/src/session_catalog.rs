@@ -9,6 +9,8 @@
 //!   `.jsonl.gz` files.
 //! - Deduplicate by session id (live wins on collision — it is the
 //!   more recent copy).
+//! - Walk the archive folder. Its rows stay out of `list` and are read
+//!   via `SessionCatalog::list_archived`.
 //! - Expose filtered, sorted reads via `SessionCatalog::list`.
 //!
 //! What this module deliberately does NOT do:
@@ -138,8 +140,8 @@ pub struct WalkStats {
 /// (falling back to this catalog for pre-migration-66 rows).
 ///
 /// This struct is retained because it's still load-bearing for:
-///   1. The startup filesystem walk that seeds `session_stats` via
-///      `full_rebuild`.
+///   1. The startup filesystem walk that backs reads until the
+///      startup scan has filled `session_stats`.
 ///   2. The adapter's fallback path when a row hasn't been reindexed
 ///      yet.
 ///   3. Live-session reconcile loops that update it when the fs
@@ -151,6 +153,7 @@ pub struct WalkStats {
 #[derive(Debug, Clone)]
 pub struct SessionCatalog {
     inner: Arc<RwLock<HashMap<SessionId, CatalogRow>>>,
+    archived: Arc<RwLock<HashMap<SessionId, CatalogRow>>>,
 }
 
 impl Default for SessionCatalog {
@@ -163,6 +166,7 @@ impl SessionCatalog {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(RwLock::new(HashMap::new())),
+            archived: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -174,8 +178,50 @@ impl SessionCatalog {
         self.len() == 0
     }
 
+    /// Row of a session; the archived copy when there is no other.
     pub fn get(&self, id: &str) -> Option<CatalogRow> {
-        self.inner.read().unwrap().get(id).cloned()
+        let row = self.inner.read().unwrap().get(id).cloned();
+        row.or_else(|| self.get_archived(id))
+    }
+
+    /// Row of a session's file in the archive folder.
+    pub fn get_archived(&self, id: &str) -> Option<CatalogRow> {
+        self.archived.read().unwrap().get(id).cloned()
+    }
+
+    /// Rows in the archive folder matching `filter`, in no particular order.
+    pub fn list_archived(&self, filter: &Filter) -> Vec<CatalogRow> {
+        let read = self.archived.read().unwrap();
+        read.values()
+            .filter(|r| filter.matches(r))
+            .cloned()
+            .collect()
+    }
+
+    /// Replace the archived rows with the `<project>/<session>.jsonl` files
+    /// under `archive_root`. An archived session's backup copy is dropped, so
+    /// it does not bring the session back into `list`.
+    pub fn rebuild_archived(&self, archive_root: &Path) {
+        let rows = walk_root(archive_root, ".jsonl", false);
+        let archived: HashMap<_, _> = rows.into_iter().map(|r| (r.id.clone(), r)).collect();
+        let mut current = self.inner.write().unwrap();
+        current.retain(|id, row| !row.is_compressed || !archived.contains_key(id));
+        *self.archived.write().unwrap() = archived;
+    }
+
+    /// Record that a session's file moved into (`archived`) or out of the
+    /// archive folder, without waiting for the next walk.
+    pub fn record_move(&self, id: &str, file_path: PathBuf, archived: bool) {
+        let (from, to) = if archived {
+            (&self.inner, &self.archived)
+        } else {
+            (&self.archived, &self.inner)
+        };
+        let row = from.write().unwrap().remove(id);
+        if let Some(row) = row {
+            let row = CatalogRow { file_path, ..row };
+            to.write().unwrap().insert(row.id.clone(), row);
+        }
     }
 
     /// Replace the catalog contents with `rows`. Callers using the

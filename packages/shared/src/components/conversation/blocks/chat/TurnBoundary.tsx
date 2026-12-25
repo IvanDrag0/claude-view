@@ -1,5 +1,6 @@
 import { AlertTriangle, ChevronDown, ChevronRight, ShieldOff } from 'lucide-react'
 import { useState } from 'react'
+import { useBlockPrices } from '../../../../contexts/PricesContext'
 import type { TurnBoundaryBlock } from '../../../../types/blocks'
 import { CollapsibleJson } from '../shared/CollapsibleJson'
 import { StatusBadge } from '../shared/StatusBadge'
@@ -34,7 +35,7 @@ function shortModelName(key: string): string {
 }
 
 /** Build the compact info segments for the divider line. */
-function buildInfoSegments(block: TurnBoundaryBlock): string[] {
+function buildInfoSegments(block: TurnBoundaryBlock, showPrices: boolean): string[] {
   const segments: string[] = []
 
   const modelKeys = Object.keys(block.modelUsage ?? {})
@@ -52,7 +53,7 @@ function buildInfoSegments(block: TurnBoundaryBlock): string[] {
   }
 
   const costLabel = formatCost(block.totalCostUsd)
-  if (costLabel) segments.push(costLabel)
+  if (showPrices && costLabel) segments.push(costLabel)
 
   if (block.durationMs > 0) segments.push(formatDuration(block.durationMs))
 
@@ -66,7 +67,7 @@ function fastModeColor(state: string): 'green' | 'amber' | 'gray' {
 }
 
 export function ChatTurnBoundary({ block }: TurnBoundaryProps) {
-  const infoSegments = buildInfoSegments(block)
+  const infoSegments = buildInfoSegments(block, useBlockPrices())
   const hasHookErrors = block.hookErrors && block.hookErrors.length > 0
   const [detailsOpen, setDetailsOpen] = useState(false)
 

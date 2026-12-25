@@ -41,7 +41,7 @@ pub struct ServeHandles {
 pub async fn bootstrap(app_config: AppConfig, startup_start: Instant) -> Result<ServeHandles> {
     let db = Database::open_default().await?;
 
-    // Spawn the indexer_v2 shadow indexer (CQRS Phase 2). Fire-and-forget —
+    // Spawn the live indexer, which reads changed sessions again. Fire-and-forget —
     // tokio tears it down at shutdown with every other spawned task.
     let _shadow_indexer_handle =
         claude_view_db::indexer_v2::spawn_shadow_indexer(Arc::new(db.clone()));

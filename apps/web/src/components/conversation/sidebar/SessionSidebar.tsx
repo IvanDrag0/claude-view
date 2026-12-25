@@ -3,9 +3,8 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { toast } from 'sonner'
+import { useArchiveSession } from '../../../hooks/use-archive-session'
 import { useSessionMutations } from '../../../hooks/use-session-mutations'
-import { TOAST_DURATION } from '../../../lib/notify'
 import { toSidebarItems } from '../../../lib/sidebar-mapper'
 import { useAppStore } from '../../../store/app-store'
 import type { SessionInfo } from '../../../types/generated/SessionInfo'
@@ -57,6 +56,7 @@ export function SessionSidebar({
   const navigate = useNavigate()
   const { sessionId: currentSessionId } = useParams<{ sessionId?: string }>()
   const { resumeSession, deleteSession, forkSession } = useSessionMutations()
+  const { archive } = useArchiveSession()
 
   const chatNeedsYouCollapsed = useAppStore((s) => s.chatNeedsYouCollapsed)
   const chatWorkingCollapsed = useAppStore((s) => s.chatWorkingCollapsed)
@@ -187,15 +187,6 @@ export function SessionSidebar({
     [navigate],
   )
 
-  const handleArchive = useCallback(async (sessionId: string) => {
-    try {
-      await fetch(`/api/sessions/${sessionId}/archive`, { method: 'POST' })
-      toast.success('Session archived', { duration: TOAST_DURATION.micro })
-    } catch {
-      toast.error('Failed to archive session', { duration: TOAST_DURATION.extended })
-    }
-  }, [])
-
   const handleFork = useCallback(
     async (sessionId: string) => {
       const session = enrichedHistory.find((s) => s.id === sessionId)
@@ -277,7 +268,7 @@ export function SessionSidebar({
                         onFork={handleFork}
                         onShutDown={handleShutDown}
                         onOpenInMonitor={handleOpenInMonitor}
-                        onArchive={handleArchive}
+                        onArchive={archive.mutate}
                       />
                     ))}
                   </div>
@@ -321,7 +312,7 @@ export function SessionSidebar({
                         onFork={handleFork}
                         onShutDown={handleShutDown}
                         onOpenInMonitor={handleOpenInMonitor}
-                        onArchive={handleArchive}
+                        onArchive={archive.mutate}
                       />
                     ))}
                   </div>
@@ -351,7 +342,7 @@ export function SessionSidebar({
                       onFork={handleFork}
                       onShutDown={handleShutDown}
                       onOpenInMonitor={handleOpenInMonitor}
-                      onArchive={handleArchive}
+                      onArchive={archive.mutate}
                     />
                   )
                 })}

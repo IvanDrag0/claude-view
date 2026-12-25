@@ -1,6 +1,5 @@
 import { chatRegistry } from '@claude-view/shared/components/conversation/blocks/chat/registry'
 import { developerRegistry } from '@claude-view/shared/components/conversation/blocks/developer/registry'
-import { ConversationThread } from '@claude-view/shared/components/conversation/ConversationThread'
 import { ConversationActionsProvider } from '@claude-view/shared/contexts/conversation-actions-context'
 import type { SessionOwnership } from '@claude-view/shared/types/generated/SessionOwnership'
 import {
@@ -42,6 +41,7 @@ import type { TeamTranscriptBlock as GeneratedTeamTranscriptBlock } from '../../
 import { cleanPreviewText } from '../../utils/get-session-title'
 import { CommitsPanel } from '../CommitsPanel'
 import { CliTerminal } from '../cli-terminal/CliTerminal'
+import { ConversationThread } from '../conversation/ConversationThread'
 import { ErrorBoundary } from '../ErrorBoundary'
 import { buildFilesTouched, FilesTouchedPanel } from '../FilesTouchedPanel'
 import { SessionMetricsBar } from '../SessionMetricsBar'

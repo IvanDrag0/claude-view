@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd, formatNumber } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import type {
@@ -38,6 +39,7 @@ interface EfficiencyMetricsSectionProps {
  *
  * Toggle options: per Commit, per Session, per Line.
  * Chart updates to show the selected cost metric over time.
+ * Every number here is a price, so nothing renders when prices are off.
  */
 export function EfficiencyMetricsSection({
   efficiency,
@@ -46,6 +48,9 @@ export function EfficiencyMetricsSection({
   commitsCount,
 }: EfficiencyMetricsSectionProps) {
   const [metric, setMetric] = useState<CostMetric>('commit')
+  const showPrices = useShowPrices()
+
+  if (!showPrices) return null
 
   const {
     totalCost,

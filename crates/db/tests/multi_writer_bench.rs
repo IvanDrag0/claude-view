@@ -59,9 +59,7 @@
 //! no PRAGMA change without an attached bench log in
 //! `private/config/docs/plans/benchmarks/`.
 
-use claude_view_core::session_stats::SessionStats;
-use claude_view_db::indexer_v2::{DeltaSource, StatsDelta};
-use claude_view_db::stage_c::apply_stats_delta;
+use claude_view_db::stage_c::{apply_contribution, SessionContribution};
 use claude_view_db::Database;
 use claude_view_stats_rollup::{sum_global_stats_in_range, Bucket};
 use sqlx::SqlitePool;
@@ -233,33 +231,21 @@ async fn writer_loop(
             .expect("session_stats upsert");
             buckets.session_stats_upsert.push(t0.elapsed());
 
-            let delta = StatsDelta {
-                session_id: session_id.clone(),
-                source_content_hash: vec![1],
-                source_size: 0,
-                source_inode: None,
-                source_mid_hash: None,
+            let contribution = SessionContribution {
                 project_id: format!("bench-proj-{}", writer_idx % 3),
-                source_file_path: String::new(),
-                is_compressed: false,
-                source_mtime: ts,
-                stats: SessionStats {
-                    total_input_tokens: (op_idx as u64) * 50,
-                    last_message_at: Some(claude_view_types::timestamp::format_utc(
-                        jiff::Timestamp::from_second(ts).unwrap(),
-                    )),
-                    primary_model: Some("claude-opus-4-7".to_string()),
-                    git_branch: Some("main".to_string()),
-                    ..Default::default()
-                },
-                old: None,
-                seq: 0,
-                source: DeltaSource::Indexer,
+                git_branch: Some("main".to_string()),
+                primary_model: Some("claude-opus-4-7".to_string()),
+                observed_at: ts,
+                total_tokens: (op_idx as i64) * 50,
+                prompt_count: 0,
+                duration_ms: 0,
             };
             let t0 = Instant::now();
-            apply_stats_delta(pool, &delta)
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.expect("begin");
+            apply_contribution(&mut tx, &contribution, 1)
                 .await
-                .expect("stage_c apply_stats_delta");
+                .expect("stage_c apply_contribution");
+            tx.commit().await.expect("commit");
             buckets.stage_c_fanout.push(t0.elapsed());
         } else {
             let session_id = format!("bench-hook-{writer_idx:02}");

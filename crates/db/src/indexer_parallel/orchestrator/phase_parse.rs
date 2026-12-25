@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use claude_view_core::pricing::ModelPricing;
+use claude_view_core::session_stats::invocation_key;
 
 use super::super::cost::*;
 use super::super::helpers::*;
@@ -28,7 +29,7 @@ pub(crate) async fn run_phase_parse<F>(
     registry: Option<Arc<Registry>>,
     force_search_reindex: bool,
     on_file_done: Arc<F>,
-) -> Result<(Vec<IndexedSession>, usize), String>
+) -> Result<(Vec<ScannedSession>, usize), String>
 where
     F: Fn(&str) + Send + Sync + 'static,
 {
@@ -74,7 +75,7 @@ where
             let metadata = match std::fs::metadata(&path) {
                 Ok(m) => m,
                 Err(_) => {
-                    return Ok::<(Option<IndexedSession>, String), String>((None, session_id))
+                    return Ok::<(Option<ScannedSession>, String), String>((None, session_id))
                 }
             };
             let current_size = metadata.len() as i64;
@@ -107,11 +108,13 @@ where
 
             // 3. Parse the JSONL file (blocking I/O in spawn_blocking)
             let path_for_parse = path.clone();
-            let mut parse_result =
-                tokio::task::spawn_blocking(move || parse_file_bytes(&path_for_parse))
-                    .await
-                    .map_err(|e| format!("spawn_blocking join error: {}", e))?;
-            merge_subagent_workload(&path, &mut parse_result);
+            let mut parse_result = tokio::task::spawn_blocking(move || {
+                let mut result = parse_file_bytes(&path_for_parse);
+                merge_subagent_workload(&path_for_parse, &mut result);
+                result
+            })
+            .await
+            .map_err(|e| format!("spawn_blocking join error: {}", e))?;
 
             let meta = &parse_result.deep;
 
@@ -167,15 +170,26 @@ where
                 &pricing,
             );
 
-            let sid = session_id;
-            Ok((Some(session), sid))
+            let mut invocation_counts: HashMap<String, u64> = HashMap::new();
+            for inv in &parse_result.raw_invocations {
+                *invocation_counts
+                    .entry(invocation_key(&inv.name, inv.input.as_ref()))
+                    .or_default() += 1;
+            }
+            let scanned = ScannedSession {
+                line_count: session.diagnostics.lines_total,
+                session,
+                invocation_counts,
+            };
+
+            Ok((Some(scanned), session_id))
         });
 
         handles.push(handle);
     }
 
     // Collect all parse results.
-    let mut indexed_sessions: Vec<IndexedSession> = Vec::with_capacity(handles.len());
+    let mut indexed_sessions: Vec<ScannedSession> = Vec::with_capacity(handles.len());
     for h in handles {
         match h.await {
             Ok(Ok((Some(session), _id))) => {

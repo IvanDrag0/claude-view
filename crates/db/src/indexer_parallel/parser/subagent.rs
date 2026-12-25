@@ -21,6 +21,7 @@ pub(crate) fn merge_subagent_parse_result(parent: &mut ParseResult, subagent: Pa
     parent.deep.tool_counts.bash += subagent.deep.tool_counts.bash;
     parent.deep.tool_counts.write += subagent.deep.tool_counts.write;
     parent.deep.tool_call_count += subagent.deep.tool_call_count;
+    parent.deep.agent_spawn_count += subagent.deep.agent_spawn_count;
     parent.deep.files_read.extend(subagent.deep.files_read);
     parent.deep.files_edited.extend(subagent.deep.files_edited);
     parent
@@ -79,17 +80,15 @@ pub(crate) fn merge_subagent_workload(
     result: &mut ParseResult,
 ) {
     let subagent_dir = parent_jsonl_path.with_extension("").join("subagents");
-    if !subagent_dir.is_dir() {
-        return;
-    }
-
-    let Ok(entries) = std::fs::read_dir(&subagent_dir) else {
-        return;
-    };
-
-    let mut subagent_jsonls: Vec<std::path::PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("jsonl"))
+    // Workflows keep their agents in nested folders, next to a journal that is not a transcript.
+    let mut subagent_jsonls: Vec<std::path::PathBuf> = walkdir::WalkDir::new(&subagent_dir)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy();
+            entry.file_type().is_file() && name.starts_with("agent-") && name.ends_with(".jsonl")
+        })
+        .map(walkdir::DirEntry::into_path)
         .collect();
     subagent_jsonls.sort();
 

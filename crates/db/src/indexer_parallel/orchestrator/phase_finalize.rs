@@ -3,15 +3,15 @@
 
 use crate::Database;
 
-use super::super::types::IndexedSession;
+use super::super::types::ScannedSession;
 
 /// Aggregate per-session `ParseDiagnostics` into `IndexRunIntegrityCounters`.
 pub(crate) fn aggregate_integrity(
-    indexed_sessions: &[IndexedSession],
+    indexed_sessions: &[ScannedSession],
 ) -> crate::IndexRunIntegrityCounters {
     let mut integrity = crate::IndexRunIntegrityCounters::default();
-    for session in indexed_sessions {
-        let d = &session.diagnostics;
+    for scanned in indexed_sessions {
+        let d = &scanned.session.diagnostics;
         integrity.unknown_top_level_type_count += d.lines_unknown_type as i64;
         integrity.dropped_line_invalid_json_count += d.json_parse_failures as i64;
         integrity.unknown_source_role_count += d.unknown_source_role_count as i64;
@@ -26,7 +26,7 @@ pub(crate) fn aggregate_integrity(
 #[tracing::instrument(skip_all)]
 pub(crate) async fn finalize_index_run(
     db: &Database,
-    indexed_sessions: &[IndexedSession],
+    indexed_sessions: &[ScannedSession],
     indexed_count: usize,
     index_run_id: Option<i64>,
     index_run_start: std::time::Instant,
@@ -36,7 +36,7 @@ pub(crate) async fn finalize_index_run(
         let index_run_duration_ms = index_run_start.elapsed().as_millis() as i64;
         let total_bytes: u64 = indexed_sessions
             .iter()
-            .map(|s| s.diagnostics.bytes_total)
+            .map(|s| s.session.diagnostics.bytes_total)
             .sum();
         let throughput = if index_run_duration_ms > 0 {
             Some(total_bytes as f64 / (1024.0 * 1024.0) / (index_run_duration_ms as f64 / 1000.0))

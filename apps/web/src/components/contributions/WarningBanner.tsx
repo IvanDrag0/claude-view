@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { ContributionWarning } from '../../types/generated'
 import { Banner } from '../ui/Banner'
 
@@ -8,7 +9,12 @@ interface WarningBannerProps {
   className?: string
 }
 
-export function WarningBanner({ warnings, onSync, className }: WarningBannerProps) {
+/** Warnings about the page's data; the ones about prices only while prices are shown. */
+export function WarningBanner({ warnings: all, onSync, className }: WarningBannerProps) {
+  const showPrices = useShowPrices()
+  const warnings = all.filter(
+    (w) => showPrices || (w.code !== 'CostUnavailable' && w.code !== 'UnpricedModels'),
+  )
   if (warnings.length === 0) return null
 
   const hasActionableWarning = warnings.some(

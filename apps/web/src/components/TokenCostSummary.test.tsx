@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../store/app-store'
 import { TokenCostSummary } from './TokenCostSummary'
 
 const mockUseAIGenerationStats = vi.fn()
@@ -39,6 +40,7 @@ function makeStats(overrides = {}) {
 describe('TokenCostSummary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useAppStore.setState({ showPrices: true })
   })
 
   it('renders skeleton while loading', () => {

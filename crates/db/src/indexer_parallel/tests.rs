@@ -548,7 +548,7 @@ mod tests {
 {"type":"queue-operation","uuid":"q2","operation":"dequeue"}
 {"type":"file-history-snapshot","uuid":"f1","snapshot":{}}
 {"type":"user","uuid":"u1","message":{"role":"user","content":"hello"}}
-{"type":"assistant","uuid":"a1","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"hi"}]}}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"hi"},{"type":"tool_use","name":"Agent","input":{}}]}}
 "#;
         let result = parse_bytes(data);
         let diag = &result.diagnostics;
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(diag.lines_file_snapshot, 1);
         assert_eq!(diag.lines_unknown_type, 0);
         assert_eq!(diag.json_parse_failures, 0);
-        assert_eq!(result.deep.user_prompt_count, 2);
+        assert_eq!(result.deep.user_prompt_count, 1);
         assert_eq!(result.deep.api_call_count, 2);
         assert_eq!(result.deep.tool_call_count, 3);
         assert_eq!(result.deep.total_input_tokens, 3500);
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(diag.tool_use_missing_name, 1);
         assert_eq!(result.deep.api_error_count, 1);
         assert_eq!(result.deep.compaction_count, 1);
-        assert_eq!(result.deep.agent_spawn_count, 1);
+        assert_eq!(result.deep.agent_spawn_count, 0);
     }
 
     #[test]
@@ -806,7 +806,7 @@ mod tests {
     fn test_multi_turn_task_time() {
         let data = include_bytes!("../../tests/golden_fixtures/multi_turn_task_time.jsonl");
         let result = parse_bytes(data);
-        assert_eq!(result.deep.user_prompt_count, 6);
+        assert_eq!(result.deep.user_prompt_count, 3);
         assert_eq!(result.deep.total_task_time_seconds, 235);
         assert_eq!(result.deep.longest_task_seconds, Some(100));
     }
@@ -864,73 +864,6 @@ mod tests {
         assert_eq!(result.turns.len(), 2);
         assert_eq!(result.deep.total_input_tokens, 1800);
         assert_eq!(result.deep.total_output_tokens, 800);
-    }
-
-    // ========================================================================
-    // Prune stale sessions tests
-    // ========================================================================
-
-    fn setup_two_session_claude_dir() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf)
-    {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let claude_dir = tmp.path().to_path_buf();
-        let project_a_dir = claude_dir.join("projects").join("project-a");
-        std::fs::create_dir_all(&project_a_dir).unwrap();
-        let jsonl_a = project_a_dir.join("sess-001.jsonl");
-        std::fs::write(
-            &jsonl_a,
-            br#"{"type":"user","timestamp":"2026-01-25T10:00:00Z","message":{"content":"hello from session 1"}}
-{"type":"assistant","timestamp":"2026-01-25T10:00:10Z","message":{"content":"hi back"}}
-"#,
-        )
-        .unwrap();
-        let index_a = format!(
-            r#"[{{"sessionId":"sess-001","fullPath":"{}","firstPrompt":"hello from session 1","messageCount":2,"modified":"2026-01-25T10:00:00.000Z"}}]"#,
-            jsonl_a.to_string_lossy().replace('\\', "\\\\")
-        );
-        std::fs::write(project_a_dir.join("sessions-index.json"), index_a).unwrap();
-        let project_b_dir = claude_dir.join("projects").join("project-b");
-        std::fs::create_dir_all(&project_b_dir).unwrap();
-        let jsonl_b = project_b_dir.join("sess-002.jsonl");
-        std::fs::write(
-            &jsonl_b,
-            br#"{"type":"user","timestamp":"2026-01-25T11:00:00Z","message":{"content":"hello from session 2"}}
-{"type":"assistant","timestamp":"2026-01-25T11:00:10Z","message":{"content":"hi again"}}
-"#,
-        )
-        .unwrap();
-        let index_b = format!(
-            r#"[{{"sessionId":"sess-002","fullPath":"{}","firstPrompt":"hello from session 2","messageCount":2,"modified":"2026-01-25T11:00:00.000Z"}}]"#,
-            jsonl_b.to_string_lossy().replace('\\', "\\\\")
-        );
-        std::fs::write(project_b_dir.join("sessions-index.json"), index_b).unwrap();
-        (tmp, claude_dir, jsonl_b)
-    }
-
-    #[tokio::test]
-    async fn test_prune_stale_sessions_removes_deleted_files() {
-        let (_tmp, claude_dir, jsonl_b_path) = setup_two_session_claude_dir();
-        let db = Database::new_in_memory().await.unwrap();
-        run_scan(&claude_dir, &db).await.unwrap();
-        std::fs::remove_file(&jsonl_b_path).unwrap();
-        let pruned = prune_stale_sessions(&db).await.unwrap();
-        assert_eq!(pruned, 1);
-    }
-
-    #[tokio::test]
-    async fn test_prune_stale_sessions_no_op_when_all_exist() {
-        let (_tmp, claude_dir, _) = setup_two_session_claude_dir();
-        let db = Database::new_in_memory().await.unwrap();
-        run_scan(&claude_dir, &db).await.unwrap();
-        let pruned = prune_stale_sessions(&db).await.unwrap();
-        assert_eq!(pruned, 0);
-    }
-
-    #[tokio::test]
-    async fn test_prune_stale_sessions_empty_db() {
-        let db = Database::new_in_memory().await.unwrap();
-        let pruned = prune_stale_sessions(&db).await.unwrap();
-        assert_eq!(pruned, 0);
     }
 
     #[test]

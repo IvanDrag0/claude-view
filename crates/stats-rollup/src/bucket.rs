@@ -2,7 +2,7 @@
 //!
 //! Phase 1 accepted this as a `rollup()` argument without branching on
 //! it. Phase 4 adds [`Bucket::period_start_unix`] — the boundary-
-//! alignment function Stage C uses to route each `StatsDelta` into the
+//! alignment function Stage C uses to route each session into the
 //! correct pre-aggregated row.
 //!
 //! All boundaries are UTC-aligned; the display layer handles local-

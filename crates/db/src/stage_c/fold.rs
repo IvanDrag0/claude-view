@@ -78,7 +78,7 @@ pub struct FoldSummary {
 
 /// Fold every `contribution_snapshots` row into the rollup tables.
 ///
-/// Populates only the fields Stage C's `apply_stats_delta` leaves at 0:
+/// Populates only the fields `apply_contribution` leaves at 0:
 /// `lines_added`, `lines_removed`, `commit_count`, `commit_insertions`,
 /// `commit_deletions`. All other rollup fields are left to the Stage C
 /// path — this function writes ZERO to them so the UPSERT's

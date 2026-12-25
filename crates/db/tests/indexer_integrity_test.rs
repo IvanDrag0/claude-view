@@ -39,13 +39,11 @@ fn integrity_nonzero_tool_index_extracts_expected_paths() {
 }
 
 #[test]
-fn integrity_progress_nested_content_counts_agent_progress() {
+fn integrity_agent_progress_lines_are_not_agent_starts() {
     let result = parse_bytes(PROGRESS_NESTED_CONTENT.as_bytes());
 
-    assert!(
-        result.deep.agent_spawn_count >= 1,
-        "expected agent_progress lines to be counted"
-    );
+    assert_eq!(result.diagnostics.lines_progress, 2);
+    assert_eq!(result.deep.agent_spawn_count, 0);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 // DeepIndexResult, ParseDiagnostics, RawInvocation, CommitSkillInvocation, FileData, constants.
 
 use claude_view_core::ToolCounts;
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 
@@ -28,7 +29,10 @@ use std::path::Path;
 /// Version 20: Strict cost integrity: if any turn model is unpriced, session total_cost_usd is NULL.
 /// Version 21: Source-message integrity hardening (role filtering, summary exclusion, strict tool_use LOC/path extraction).
 /// Version 22: Extract hook_progress events into hook_events table for backfill.
-pub const CURRENT_PARSE_VERSION: i32 = 22;
+/// Version 23: Per-model tokens, invocation counts, cache split and line count stored here, agents included;
+/// a prompt is a line a person wrote, an agent start is an Agent or Task call.
+/// Version 24: Agents started by a workflow are counted.
+pub const CURRENT_PARSE_VERSION: i32 = 24;
 
 /// Complete parsed session data -- the sole input to any DB write.
 /// Every field is populated by the parser. No field is ever set from
@@ -122,7 +126,7 @@ pub struct ExtendedMetadata {
     pub last_message: String,
     pub turn_count: usize,
     // Phase 3: Atomic unit metrics
-    /// Count of JSONL lines where `.type == "user"`
+    /// Count of user lines a person wrote (tool results and system text excluded)
     pub user_prompt_count: u32,
     /// Count of JSONL lines where `.type == "assistant"`
     pub api_call_count: u32,
@@ -159,8 +163,10 @@ pub struct ExtendedMetadata {
     pub compaction_count: u32,
     pub hook_blocked_count: u32,
 
-    // Progress line metrics
+    /// Count of `Agent` and `Task` tool calls
     pub agent_spawn_count: u32,
+
+    // Progress line metrics
     pub bash_progress_count: u32,
     pub hook_progress_count: u32,
     pub hook_progress_events: Vec<crate::queries::hook_events::HookEventRow>,
@@ -360,11 +366,6 @@ pub fn read_file_fast(path: &Path) -> io::Result<FileData> {
 /// Collected results from one session's parse phase, ready for batched DB write.
 pub(crate) struct IndexedSession {
     pub parsed: ParsedSession,
-    // CQRS Phase 6.4: `turns` + `classified_invocations` are produced
-    // by the parse phase but no longer consumed — their tables were
-    // dropped in migration 87. Kept for symmetry with the parse phase
-    // output until indexer_parallel is retired in E.5.
-    #[allow(dead_code)]
     pub turns: Vec<claude_view_core::RawTurn>,
     pub models_seen: Vec<String>,
     #[allow(dead_code)]
@@ -375,4 +376,11 @@ pub(crate) struct IndexedSession {
     pub diagnostics: ParseDiagnostics,
     /// Hook progress events extracted from JSONL for backfill into hook_events table
     pub hook_progress_events: Vec<crate::queries::hook_events::HookEventRow>,
+}
+
+/// A session read by the scan, with the counts `ParsedSession` has no field for.
+pub(crate) struct ScannedSession {
+    pub session: IndexedSession,
+    pub invocation_counts: HashMap<String, u64>,
+    pub line_count: u32,
 }

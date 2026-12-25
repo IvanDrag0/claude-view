@@ -66,6 +66,9 @@ pub(super) fn process_sub_agents(
         };
 
         agent.agent_id = result.agent_id.clone();
+        if result.model.is_some() {
+            agent.model = result.model.clone();
+        }
 
         if let Some(status) = terminal_status {
             agent.status = status;
@@ -80,9 +83,6 @@ pub(super) fn process_sub_agents(
             agent.output_tokens = result.usage_output_tokens;
             agent.cache_read_tokens = result.usage_cache_read_tokens;
             agent.cache_creation_tokens = result.usage_cache_creation_tokens;
-            if result.model.is_some() {
-                agent.model = result.model.clone();
-            }
             let pricing_model = agent.model.as_deref().or(acc.model.as_deref());
             if let Some(model) = pricing_model {
                 // Threads nested cache_creation.{5m,1h} breakdown through so

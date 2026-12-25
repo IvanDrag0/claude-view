@@ -91,7 +91,7 @@ pub struct SubAgentResult {
     /// default caching TTL, so this field is usually where sub-agent
     /// cache_creation tokens actually live.
     pub usage_cache_creation_1hr_tokens: Option<u64>,
-    /// Model used by the sub-agent, from `toolUseResult.model`.
+    /// Model used by the sub-agent, from `toolUseResult.resolvedModel` or `.model`.
     /// None if not present in the result payload.
     pub model: Option<String>,
 }

@@ -3,9 +3,9 @@
 //! Pipeline:
 //!   1. SessionCatalog filter (project, time window) — in-memory, cheap.
 //!   2. Optional `q` text search — intersects IDs from grep over JSONL
-//!      via `search_service::execute_search`.
-//!   3. `session_stats::extract_stats` for every surviving candidate —
-//!      ~0.28ms p95 per session (JSONL parse).
+//!      via `search_service::search_files`.
+//!   3. `SessionStatsCache::read` for every surviving candidate — parses
+//!      only the JSONL files that are new or changed.
 //!   4. `enrichment::fetch_enrichments` — bulk DB lookup for archived_at,
 //!      commit_count, skills_used, reedit_rate (single query via json_each).
 //!   5. Apply filters/sort/pagination in Rust, return `SessionsListResponse`.
@@ -15,12 +15,13 @@
 //! and classifier output (skills_used). Every field derivable from the
 //! JSONL file comes from `session_stats`.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use axum::extract::{Query, State};
 use axum::Json;
 use claude_view_core::session_catalog::{Filter as CatFilter, Sort as CatSort};
-use claude_view_core::{session_stats, SessionInfo};
+use claude_view_core::session_stats_cache::SessionStatsCache;
+use claude_view_core::SessionInfo;
 
 use crate::error::{ApiError, ApiResult};
 use crate::search_service::comma_list;
@@ -29,7 +30,12 @@ use crate::state::AppState;
 use super::enrichment::{fetch_enrichments, SessionEnrichment};
 use super::foreign;
 use super::helpers::build_session_info;
-use super::types::{SessionsListQuery, SessionsListResponse, VALID_FILTERS, VALID_SORTS};
+use super::types::{
+    SessionListItem, SessionsListQuery, SessionsListResponse, VALID_FILTERS, VALID_SORTS,
+};
+
+/// Stats of the transcripts parsed so far, shared by all requests.
+static SESSION_STATS: LazyLock<SessionStatsCache> = LazyLock::new(SessionStatsCache::default);
 
 /// GET /api/sessions — list sessions with filter/sort/search.
 ///
@@ -104,6 +110,10 @@ pub async fn list_sessions(
     } else {
         Vec::new()
     };
+    let show_archived = query.show_archived.unwrap_or(false);
+    if include_claude && show_archived {
+        candidate_rows.extend(state.session_catalog.list_archived(&cat_filter));
+    }
 
     // 2. Optional text search via grep — intersect IDs with catalog.
     if let Some(q_trimmed) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -115,13 +125,14 @@ pub async fn list_sessions(
             before: query.time_before,
             ..Default::default()
         };
-        match crate::search_service::execute_search(
+        match crate::search_service::search_files(
             &state,
             q_trimmed,
             search_filters,
             usize::MAX,
             0,
             true,
+            show_archived,
         )
         .await
         {
@@ -137,17 +148,21 @@ pub async fn list_sessions(
         }
     }
 
-    // 3. Extract JSONL stats for every candidate. Skips rows whose file
+    // 3. Read the JSONL stats of every candidate. Skips rows whose file
     //    can't be parsed (deleted/corrupt JSONL) — those never reach the UI.
-    let pricing = &state.pricing;
-    let mut enriched: Vec<SessionInfo> = candidate_rows
-        .iter()
-        .filter_map(|row| {
-            session_stats::extract_stats(&row.file_path, row.is_compressed)
-                .ok()
-                .map(|stats| build_session_info(row, &stats, pricing))
-        })
-        .collect();
+    let state_for_stats = Arc::clone(&state);
+    let mut enriched: Vec<SessionInfo> = tokio::task::spawn_blocking(move || {
+        SESSION_STATS.drop_unlisted(&state_for_stats.session_catalog);
+        candidate_rows
+            .iter()
+            .zip(SESSION_STATS.read(&candidate_rows))
+            .filter_map(|(row, stats)| {
+                Some(build_session_info(row, &*stats?, &state_for_stats.pricing))
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Session stats join: {e}")))?;
 
     // 3b. Foreign-provider sessions (Codex, Cursor, OpenCode, …) — parsed
     //     via the ForeignCatalog's fingerprint cache; spawn_blocking keeps
@@ -214,7 +229,7 @@ pub async fn list_sessions(
         .cloned()
         .collect();
     let branches_filter_active = !branches_filter_raw.is_empty();
-    let show_archived = query.show_archived.unwrap_or(false);
+    let archive_dir = claude_view_core::paths::archive_dir();
     let has_skills_param = query.has_skills;
     let min_files_param = query.min_files;
     let min_tokens_param = query.min_tokens;
@@ -226,7 +241,11 @@ pub async fn list_sessions(
             let enr = enrichment_map.get(&info.id).unwrap_or(&default_enrichment);
 
             // Archive mode: show_archived=true → only archived; false/None → exclude archived.
-            let is_archived = enr.archived_at.is_some();
+            // When a session also has a file in the archive folder, its flag belongs
+            // to that file and not to the newer copy in the projects folder.
+            let is_archived = std::path::Path::new(&info.file_path).starts_with(&archive_dir)
+                || (enr.archived_at.is_some()
+                    && state.session_catalog.get_archived(&info.id).is_none());
             if show_archived {
                 if !is_archived {
                     return false;
@@ -300,7 +319,10 @@ pub async fn list_sessions(
         })
         .collect();
 
+    // Newest first, with the id breaking ties so that equal requests list
+    // equal sessions in the same order. The sorts below keep it among equals.
     let mut sorted = filtered;
+    sorted.sort_by(|a, b| (b.modified_at, &a.id).cmp(&(a.modified_at, &b.id)));
     match sort.as_str() {
         "tokens" => sorted.sort_by(|a, b| {
             let ka = a.total_input_tokens.unwrap_or(0) + a.total_output_tokens.unwrap_or(0);
@@ -310,14 +332,18 @@ pub async fn list_sessions(
         "prompts" => sorted.sort_by_key(|a| std::cmp::Reverse(a.user_prompt_count)),
         "files_edited" => sorted.sort_by_key(|a| std::cmp::Reverse(a.files_edited_count)),
         "duration" => sorted.sort_by_key(|a| std::cmp::Reverse(a.duration_seconds)),
-        _ => sorted.sort_by_key(|a| std::cmp::Reverse(a.modified_at)), // recent
+        _ => {} // recent
     }
 
     let total = sorted.len();
-    let sessions: Vec<SessionInfo> = sorted
+    let sessions: Vec<SessionListItem> = sorted
         .into_iter()
         .skip(offset as usize)
         .take(limit as usize)
+        .map(|info| SessionListItem {
+            info,
+            archived: show_archived,
+        })
         .collect();
     let has_more = (offset as usize + limit as usize) < total;
 

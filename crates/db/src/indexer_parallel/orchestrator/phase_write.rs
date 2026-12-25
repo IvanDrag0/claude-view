@@ -4,20 +4,23 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::stage_c::drainer::drain_all_tx;
+use crate::stage_c::{apply_contribution, read_contribution, StageCError};
 use crate::Database;
 
-use super::super::types::IndexedSession;
-use super::super::writer::check_token_reconciliation;
+use super::super::cost::per_model_tokens;
+use super::super::types::ScannedSession;
 
 /// Write parsed sessions to SQLite in chunked transactions of 200.
 ///
-/// Writes session upserts, topology, turns, invocations, and hook events.
+/// Writes session upserts, breakdowns, topology, hook events, and the rollup
+/// rows each session counts in.
 /// Fires `on_file_done` after each chunk is committed.
 /// Returns the number of sessions written.
 #[tracing::instrument(skip_all)]
 pub(crate) async fn run_phase_write<F>(
     db: &Database,
-    indexed_sessions: &[IndexedSession],
+    indexed_sessions: &[ScannedSession],
     seen_at: i64,
     on_file_done: &Arc<F>,
 ) -> Result<usize, String>
@@ -29,7 +32,7 @@ where
     for chunk in indexed_sessions.chunks(200) {
         let mut tx = db
             .pool()
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| format!("Failed to begin write transaction: {}", e))?;
 
@@ -38,10 +41,14 @@ where
             .await
             .map_err(|e| format!("Failed to set busy_timeout: {}", e))?;
 
+        drain_all_tx(&mut tx)
+            .await
+            .map_err(|e| format!("Failed to apply pending flag changes: {}", e))?;
+
         // Dedup and UPSERT models FIRST -- turns.model_id has FK to models.id
         let mut chunk_models: HashMap<String, ()> = HashMap::new();
-        for session in chunk {
-            for model in &session.models_seen {
+        for scanned in chunk {
+            for model in &scanned.session.models_seen {
                 chunk_models.entry(model.clone()).or_insert(());
             }
         }
@@ -52,20 +59,16 @@ where
                 .map_err(|e| format!("Failed to upsert models: {}", e))?;
         }
 
-        // Per-session writes: session upsert, topology, turns, invocations
-        for session in chunk {
-            write_single_session(&mut tx, session).await?;
+        for scanned in chunk {
+            write_single_session(&mut tx, scanned).await?;
         }
 
         tx.commit()
             .await
             .map_err(|e| format!("Failed to commit write transaction: {}", e))?;
 
-        let chunk_session_ids: Vec<String> = chunk.iter().map(|s| s.parsed.id.clone()).collect();
-        check_token_reconciliation(db, &chunk_session_ids).await;
-
-        for session in chunk {
-            on_file_done(&session.parsed.id);
+        for scanned in chunk {
+            on_file_done(&scanned.session.parsed.id);
         }
 
         indexed_count += chunk.len();
@@ -79,12 +82,29 @@ where
 /// Write a single session's data within an existing transaction.
 async fn write_single_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    session: &IndexedSession,
+    scanned: &ScannedSession,
 ) -> Result<(), String> {
-    // CQRS Phase 6.4: `turns` + `invocations` were dropped in migration 87.
-    // Token per-model and invocation breakdowns now live on
-    // `session_stats.per_model_tokens_json` / `invocation_counts`,
-    // written by indexer_v2. Nothing to delete here anymore.
+    let session = &scanned.session;
+    let rollup_error =
+        |e: StageCError| format!("Failed to update rollups for {}: {}", session.parsed.id, e);
+
+    // Archived after the scan read its state: like every archived session, it is not
+    // read again, and the rollups do not count it.
+    let archived: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM session_flags \
+         WHERE session_id = ?1 AND archived_at IS NOT NULL)",
+    )
+    .bind(&session.parsed.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| format!("Failed to read flags of {}: {}", session.parsed.id, e))?;
+    if archived {
+        return Ok(());
+    }
+
+    let before = read_contribution(tx, &session.parsed.id)
+        .await
+        .map_err(rollup_error)?;
 
     crate::queries::sessions::execute_upsert_session_stats_from_parsed(&mut **tx, &session.parsed)
         .await
@@ -94,6 +114,39 @@ async fn write_single_session(
                 session.parsed.id, e
             )
         })?;
+
+    let per_model = per_model_tokens(&session.turns);
+    let cache_5m: u64 = per_model.values().map(|u| u.cache_creation_5m_tokens).sum();
+    let cache_1hr: u64 = per_model
+        .values()
+        .map(|u| u.cache_creation_1hr_tokens)
+        .sum();
+    let to_json_error = |e: serde_json::Error| {
+        format!(
+            "Failed to serialize breakdowns of {}: {}",
+            session.parsed.id, e
+        )
+    };
+    sqlx::query(
+        "UPDATE session_stats SET \
+         per_model_tokens_json = ?2, invocation_counts = ?3, line_count = ?4, \
+         cache_creation_5m_tokens = ?5, cache_creation_1hr_tokens = ?6 \
+         WHERE session_id = ?1",
+    )
+    .bind(&session.parsed.id)
+    .bind(serde_json::to_string(&per_model).map_err(to_json_error)?)
+    .bind(serde_json::to_string(&scanned.invocation_counts).map_err(to_json_error)?)
+    .bind(scanned.line_count)
+    .bind(cache_5m as i64)
+    .bind(cache_1hr as i64)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| {
+        format!(
+            "Failed to update breakdowns of session_stats {}: {}",
+            session.parsed.id, e
+        )
+    })?;
 
     if session.cwd.is_some() {
         sqlx::query(
@@ -114,13 +167,6 @@ async fn write_single_session(
             )
         })?;
     }
-
-    // CQRS Phase 6.4: batch_insert_turns_tx / batch_insert_invocations_tx
-    // retired along with the tables they wrote to. indexer_v2 is now the
-    // sole producer of per-model and per-invocable aggregates (session_stats
-    // JSON columns). Parser fields (`session.turns`,
-    // `session.classified_invocations`) are still computed; they go dead
-    // when indexer_parallel is fully retired in E.5.
 
     if !session.hook_progress_events.is_empty() {
         let mut events = session.hook_progress_events.clone();
@@ -146,6 +192,19 @@ async fn write_single_session(
                     session.parsed.id, e
                 )
             })?;
+    }
+
+    let after = read_contribution(tx, &session.parsed.id)
+        .await
+        .map_err(rollup_error)?;
+    if before != after {
+        for (contribution, sign) in [(before, -1), (after, 1)] {
+            if let Some(contribution) = contribution {
+                apply_contribution(tx, &contribution, sign)
+                    .await
+                    .map_err(rollup_error)?;
+            }
+        }
     }
 
     Ok(())

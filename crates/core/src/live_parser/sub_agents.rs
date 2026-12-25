@@ -88,7 +88,8 @@ pub(crate) fn parse_tool_use_result_payload(
                 || obj.contains_key("totalDurationMs")
                 || obj.contains_key("totalToolUseCount")
                 || obj.contains_key("usage")
-                || obj.contains_key("model");
+                || obj.contains_key("model")
+                || obj.contains_key("resolvedModel");
             if !has_known_key {
                 return None;
             }
@@ -145,7 +146,12 @@ pub(crate) fn parse_tool_use_result_payload(
                     .and_then(|v| v.as_u64()),
                 usage_cache_creation_5m_tokens,
                 usage_cache_creation_1hr_tokens,
-                model: obj.get("model").and_then(|v| v.as_str()).map(String::from),
+                // `model` can be a short name such as "opus"; `resolvedModel` is exact.
+                model: obj
+                    .get("resolvedModel")
+                    .or_else(|| obj.get("model"))
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
             })
         }
         serde_json::Value::String(status) => {
@@ -348,4 +354,27 @@ pub(crate) fn extract_sub_agent_progress(parsed: &serde_json::Value) -> Option<S
             current_tool,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::accumulator::SessionAccumulator;
+    use crate::live_parser::{parse_single_line, TailFinders};
+    use crate::pricing::load_pricing;
+
+    #[test]
+    fn sub_agent_is_priced_as_the_model_it_ran_on() {
+        let spawn = r#"{"type":"assistant","message":{"role":"assistant","model":"claude-opus-5-6","content":[{"type":"tool_use","id":"toolu_1","name":"Agent","input":{"subagent_type":"Explore","description":"look","prompt":"look","model":"sonnet"}}]}}"#;
+        let result = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"done"}]},"toolUseResult":{"status":"completed","agentId":"a1","resolvedModel":"claude-haiku-5-5","usage":{"input_tokens":1000000,"output_tokens":0}}}"#;
+        let pricing = load_pricing();
+        let finders = TailFinders::new();
+        let mut acc = SessionAccumulator::new();
+        for line in [spawn, result] {
+            acc.process_line(&parse_single_line(line.as_bytes(), &finders), 0, &pricing);
+        }
+        let agent = &acc.sub_agents[0];
+        assert_eq!(agent.model.as_deref(), Some("claude-haiku-5-5"));
+        let haiku = pricing["claude-haiku-5-5"].input_cost_per_token * 1e6;
+        assert!((agent.cost_usd.unwrap() - haiku).abs() < 1e-9);
+    }
 }
