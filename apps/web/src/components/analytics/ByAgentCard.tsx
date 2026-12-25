@@ -1,6 +1,8 @@
 import { Bot } from 'lucide-react'
 import { type ProviderUsage, useProvidersUsage } from '../../hooks/use-providers-usage'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd, formatTokenCount } from '../../lib/format-utils'
+import { cn } from '../../lib/utils'
 import { ProviderBadge } from '../shared/ProviderBadge'
 
 interface ByAgentCardProps {
@@ -42,10 +44,13 @@ function CostCell({ provider }: { provider: ProviderUsage }) {
  * no empty state — most machines have zero foreign-agent sessions.
  */
 export function ByAgentCard({ days }: ByAgentCardProps) {
+  const showPrices = useShowPrices()
   const { data } = useProvidersUsage(days)
   const providers = data?.providers ?? []
 
   if (providers.length === 0) return null
+
+  const columns = showPrices ? 'grid-cols-[1fr_4rem_5rem_5rem]' : 'grid-cols-[1fr_4rem_5rem]'
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
@@ -58,19 +63,21 @@ export function ByAgentCard({ days }: ByAgentCardProps) {
       </div>
 
       {/* Column headers */}
-      <div className="grid grid-cols-[1fr_4rem_5rem_5rem] gap-2 text-xs text-gray-400 dark:text-gray-500 pb-2 border-b border-gray-100 dark:border-gray-800">
+      <div
+        className={cn(
+          'grid gap-2 text-xs text-gray-400 dark:text-gray-500 pb-2 border-b border-gray-100 dark:border-gray-800',
+          columns,
+        )}
+      >
         <span>Agent</span>
         <span className="text-right">Sessions</span>
         <span className="text-right">Tokens</span>
-        <span className="text-right">Cost</span>
+        {showPrices && <span className="text-right">Cost</span>}
       </div>
 
       <div className="divide-y divide-gray-50 dark:divide-gray-800/50">
         {providers.map((provider) => (
-          <div
-            key={provider.id}
-            className="grid grid-cols-[1fr_4rem_5rem_5rem] gap-2 items-center py-2.5 text-sm"
-          >
+          <div key={provider.id} className={cn('grid gap-2 items-center py-2.5 text-sm', columns)}>
             <div className="min-w-0">
               <ProviderBadge provider={provider.id} size="md" />
             </div>
@@ -83,9 +90,11 @@ export function ByAgentCard({ days }: ByAgentCardProps) {
             >
               {formatTokenCount(provider.inputTokens + provider.outputTokens)}
             </span>
-            <span className="text-right tabular-nums">
-              <CostCell provider={provider} />
-            </span>
+            {showPrices && (
+              <span className="text-right tabular-nums">
+                <CostCell provider={provider} />
+              </span>
+            )}
           </div>
         ))}
       </div>

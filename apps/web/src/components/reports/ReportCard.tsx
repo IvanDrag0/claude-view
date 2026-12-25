@@ -1,6 +1,7 @@
 import { Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import { useReportGenerate } from '../../hooks/use-report-generate'
 import { useReportPreview } from '../../hooks/use-report-preview'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd } from '../../lib/format-utils'
 import { cn } from '../../lib/utils'
 import type { ReportRow } from '../../types/generated/ReportRow'
@@ -39,6 +40,7 @@ export function ReportCard({
   suggested,
   existingReport,
 }: ReportCardProps) {
+  const showPrices = useShowPrices()
   const { data: preview, isLoading: previewLoading } = useReportPreview(startTs, endTs)
   const {
     generate,
@@ -189,7 +191,7 @@ export function ReportCard({
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
           {preview.sessionCount} sessions &middot; {preview.projectCount} projects &middot;{' '}
           {formatDuration(preview.totalDurationSecs)}
-          {preview.totalCostCents > 0 && (
+          {showPrices && preview.totalCostCents > 0 && (
             <span title="API cost for sessions in this period">
               {' \u00B7 '}
               {formatCost(preview.totalCostCents)}
@@ -197,7 +199,7 @@ export function ReportCard({
               {preview.hasUnpricedUsage && ' (priced sessions only)'}
             </span>
           )}
-          {preview.totalCostCents === 0 && preview.hasUnpricedUsage && (
+          {showPrices && preview.totalCostCents === 0 && preview.hasUnpricedUsage && (
             <span title="Cost unavailable because sessions in this period have unpriced usage">
               {' \u00B7 Cost unavailable (unpriced sessions)'}
             </span>

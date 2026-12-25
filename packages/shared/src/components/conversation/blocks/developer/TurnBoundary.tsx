@@ -1,4 +1,5 @@
 import { AlertTriangle, ShieldOff } from 'lucide-react'
+import { useBlockPrices } from '../../../../contexts/PricesContext'
 import type { TurnBoundaryBlock } from '../../../../types/blocks'
 import { TurnDurationCard } from '../../../TurnDurationCard'
 import { CollapsibleJson } from '../shared/CollapsibleJson'
@@ -27,7 +28,17 @@ function formatTokens(usage: Record<string, number>): string {
   return `${input.toLocaleString()} in / ${output.toLocaleString()} out`
 }
 
+/** Copy of the block for the raw JSON view, without its cost fields. */
+function withoutCosts(block: TurnBoundaryBlock): unknown {
+  return JSON.parse(
+    JSON.stringify(block, (key, value) =>
+      key === 'totalCostUsd' || key === 'costUSD' ? undefined : value,
+    ),
+  )
+}
+
 export function DevTurnBoundary({ block }: TurnBoundaryProps) {
+  const showPrices = useBlockPrices()
   const models = Object.keys(block.modelUsage ?? {})
   const tokens = formatTokens(block.usage)
 
@@ -35,20 +46,24 @@ export function DevTurnBoundary({ block }: TurnBoundaryProps) {
     <EventCard
       dot={block.success ? 'green' : 'red'}
       chip="Turn"
-      label={`Turn ${block.numTurns} — ${formatCost(block.totalCostUsd)} / ${formatDuration(block.durationMs)}`}
+      label={`Turn ${block.numTurns} — ${showPrices ? `${formatCost(block.totalCostUsd)} / ` : ''}${formatDuration(block.durationMs)}`}
       error={!block.success}
-      rawData={block}
+      rawData={showPrices ? block : withoutCosts(block)}
     >
       <div className="space-y-2">
         <TurnDurationCard durationMs={block.durationMs} />
 
         {/* Compact stat bar */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-gray-600 dark:text-gray-300">
-          <span>
-            <span className="text-gray-500 dark:text-gray-400">Cost</span>{' '}
-            {formatCost(block.totalCostUsd)}
-          </span>
-          <span className="text-gray-300 dark:text-gray-600">|</span>
+          {showPrices && (
+            <>
+              <span>
+                <span className="text-gray-500 dark:text-gray-400">Cost</span>{' '}
+                {formatCost(block.totalCostUsd)}
+              </span>
+              <span className="text-gray-300 dark:text-gray-600">|</span>
+            </>
+          )}
           <span>
             <span className="text-gray-500 dark:text-gray-400">Duration</span>{' '}
             {formatDuration(block.durationMs)}

@@ -1,5 +1,6 @@
 import { Check, Copy, Download, Eye, FileText, X } from 'lucide-react'
 import { useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { cn } from '../../lib/utils'
 import type { ReportSummary } from '../../types/generated/ReportSummary'
 
@@ -11,7 +12,7 @@ interface MonthlyReportGeneratorProps {
 /**
  * Generate a plain-text report suitable for download or clipboard.
  */
-function generateReportText(report: ReportSummary): string {
+function generateReportText(report: ReportSummary, showPrices: boolean): string {
   const costText =
     report.totalCostUsd == null ? 'N/A (unpriced usage)' : `$${report.totalCostUsd.toFixed(2)}`
   const lines = [
@@ -26,7 +27,7 @@ function generateReportText(report: ReportSummary): string {
     `Lines Added:   +${report.linesAdded.toLocaleString()}`,
     `Lines Removed: -${report.linesRemoved.toLocaleString()}`,
     `Commits:       ${report.commitCount}`,
-    `Cost:          ${costText}`,
+    ...(showPrices ? [`Cost:          ${costText}`] : []),
     '',
     'Top Achievements',
     '-'.repeat(40),
@@ -43,6 +44,7 @@ function generateReportText(report: ReportSummary): string {
 }
 
 export function MonthlyReportGenerator({ reportSummary, className }: MonthlyReportGeneratorProps) {
+  const showPrices = useShowPrices()
   const [showPreview, setShowPreview] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -50,7 +52,7 @@ export function MonthlyReportGenerator({ reportSummary, className }: MonthlyRepo
     reportSummary.totalCostUsd == null ? 'N/A' : `$${reportSummary.totalCostUsd.toFixed(2)}`
 
   const handleDownload = () => {
-    const text = generateReportText(reportSummary)
+    const text = generateReportText(reportSummary, showPrices)
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -61,7 +63,7 @@ export function MonthlyReportGenerator({ reportSummary, className }: MonthlyRepo
   }
 
   const handleCopy = async () => {
-    const text = generateReportText(reportSummary)
+    const text = generateReportText(reportSummary, showPrices)
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -103,7 +105,12 @@ export function MonthlyReportGenerator({ reportSummary, className }: MonthlyRepo
           {reportSummary.month} Summary
         </h4>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+        <div
+          className={cn(
+            'grid gap-4 mb-4',
+            showPrices ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3',
+          )}
+        >
           <div className="text-center">
             <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 font-mono">
               {reportSummary.sessionCount}
@@ -122,14 +129,16 @@ export function MonthlyReportGenerator({ reportSummary, className }: MonthlyRepo
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400">Commits</p>
           </div>
-          <div className="text-center">
-            <p className="text-2xl font-semibold text-gray-600 dark:text-gray-400 font-mono">
-              {costDisplay}
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Cost</p>
-          </div>
+          {showPrices && (
+            <div className="text-center">
+              <p className="text-2xl font-semibold text-gray-600 dark:text-gray-400 font-mono">
+                {costDisplay}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">Cost</p>
+            </div>
+          )}
         </div>
-        {reportSummary.hasUnpricedUsage && (
+        {showPrices && reportSummary.hasUnpricedUsage && (
           <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
             Includes unpriced sessions; cost shows priced sessions only.
           </p>
@@ -231,6 +240,7 @@ interface ReportPreviewModalProps {
 }
 
 function ReportPreviewModal({ reportSummary, onClose, onDownload }: ReportPreviewModalProps) {
+  const showPrices = useShowPrices()
   const costDisplay =
     reportSummary.totalCostUsd == null ? 'N/A' : `$${reportSummary.totalCostUsd.toFixed(2)}`
 
@@ -265,7 +275,12 @@ function ReportPreviewModal({ reportSummary, onClose, onDownload }: ReportPrevie
           <p className="text-gray-500 dark:text-gray-400 mb-6">{reportSummary.month}</p>
 
           {/* Stats grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+          <div
+            className={cn(
+              'grid gap-4 mb-6',
+              showPrices ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3',
+            )}
+          >
             <div className="text-center">
               <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 font-mono">
                 {reportSummary.sessionCount}
@@ -284,14 +299,16 @@ function ReportPreviewModal({ reportSummary, onClose, onDownload }: ReportPrevie
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">Commits</p>
             </div>
-            <div className="text-center">
-              <p className="text-2xl font-semibold text-gray-600 dark:text-gray-400 font-mono">
-                {costDisplay}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Cost</p>
-            </div>
+            {showPrices && (
+              <div className="text-center">
+                <p className="text-2xl font-semibold text-gray-600 dark:text-gray-400 font-mono">
+                  {costDisplay}
+                </p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Cost</p>
+              </div>
+            )}
           </div>
-          {reportSummary.hasUnpricedUsage && (
+          {showPrices && reportSummary.hasUnpricedUsage && (
             <p className="text-xs text-amber-600 dark:text-amber-400 mb-4">
               Includes unpriced sessions; cost shows priced sessions only.
             </p>

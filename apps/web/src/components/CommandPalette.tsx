@@ -78,7 +78,7 @@ export function CommandPalette({ isOpen, onClose, projects, liveContext }: Comma
   const [selectedIndex, setSelectedIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
-  const { recentSearches, addRecentSearch } = useAppStore()
+  const { recentSearches, addRecentSearch, showPrices } = useAppStore()
   const trackEvent = useTrackEvent()
 
   // Live search results from the grep-backed session search endpoint.
@@ -233,8 +233,8 @@ export function CommandPalette({ isOpen, onClose, projects, liveContext }: Comma
       }
     }
 
-    return items
-  }, [isLiveMonitor, liveContext, query])
+    return showPrices ? items : items.filter((item) => item.id !== 'sort-cost')
+  }, [isLiveMonitor, liveContext, query, showPrices])
 
   // Filter live commands by query
   const filteredLiveCommands = useMemo(() => {

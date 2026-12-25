@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatCostUsd, formatNumber } from '../../lib/format-utils'
 import type { ModelStats } from '../../types/generated'
 import { MetricTooltip } from './MetricTooltip'
@@ -26,6 +27,7 @@ interface ModelComparisonProps {
  * Shows lines produced, re-edit rate, cost per line, and best use case per model.
  */
 export function ModelComparison({ byModel }: ModelComparisonProps) {
+  const showPrices = useShowPrices()
   // Sort models by lines descending for chart
   const chartData = useMemo(
     () =>
@@ -62,8 +64,8 @@ export function ModelComparison({ byModel }: ModelComparisonProps) {
     ...byModel.filter((m) => m.reeditRate !== null).map((m) => m.reeditRate!),
   )
 
-  // Generate summary insight
-  const summaryInsight = generateModelInsight(byModel)
+  // The summary compares model costs, so it follows the price setting
+  const summaryInsight = showPrices ? generateModelInsight(byModel) : null
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
@@ -104,7 +106,7 @@ export function ModelComparison({ byModel }: ModelComparisonProps) {
                 const item = (props as any).payload
                 const parts = [`${formatNumber(value as number)} lines`]
                 if (item.reeditRate !== null) parts.push(`Re-edit: ${item.reeditRate.toFixed(2)}`)
-                if (item.costPerLine !== null)
+                if (showPrices && item.costPerLine !== null)
                   parts.push(`Cost/line: ${formatCostUsd(item.costPerLine)}`)
                 return [parts.join(' \u00b7 '), item.displayName]
               }}
@@ -161,9 +163,11 @@ export function ModelComparison({ byModel }: ModelComparisonProps) {
                     </MetricTooltip>
                   </span>
                 </th>
-                <th className="text-right py-2 px-4 font-medium text-gray-500 dark:text-gray-400">
-                  Cost/Line
-                </th>
+                {showPrices && (
+                  <th className="text-right py-2 px-4 font-medium text-gray-500 dark:text-gray-400">
+                    Cost/Line
+                  </th>
+                )}
                 <th className="text-left py-2 pl-4 font-medium text-gray-500 dark:text-gray-400">
                   Best For
                 </th>
@@ -203,9 +207,11 @@ export function ModelComparison({ byModel }: ModelComparisonProps) {
                         )}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right tabular-nums text-gray-700 dark:text-gray-300">
-                      {model.costPerLine !== null ? formatCostUsd(model.costPerLine) : '--'}
-                    </td>
+                    {showPrices && (
+                      <td className="py-3 px-4 text-right tabular-nums text-gray-700 dark:text-gray-300">
+                        {model.costPerLine !== null ? formatCostUsd(model.costPerLine) : '--'}
+                      </td>
+                    )}
                     <td className="py-3 pl-4 text-gray-600 dark:text-gray-400">
                       {model.insight || getDefaultInsight(model.model)}
                     </td>

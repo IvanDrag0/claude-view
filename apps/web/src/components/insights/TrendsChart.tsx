@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import type { TrendsGranularity, TrendsMetric } from '../../hooks/use-trends-data'
 import { GRANULARITY_OPTIONS, METRIC_OPTIONS } from '../../hooks/use-trends-data'
 import { cn } from '../../lib/utils'
@@ -276,6 +277,7 @@ function MetricSelector({
   value: TrendsMetric
   onChange: (metric: TrendsMetric) => void
 }) {
+  const showPrices = useShowPrices()
   return (
     <select
       value={value}
@@ -283,7 +285,7 @@ function MetricSelector({
       className="text-sm bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md px-2 py-1.5 text-gray-700 dark:text-gray-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500"
       aria-label="Select metric"
     >
-      {METRIC_OPTIONS.map((opt) => (
+      {METRIC_OPTIONS.filter((opt) => showPrices || opt.value !== 'cost_per_line').map((opt) => (
         <option key={opt.value} value={opt.value}>
           {opt.label}
         </option>

@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useShowPrices } from '../../hooks/use-show-prices'
 import { formatModelName } from '../../lib/format-model'
 import { formatTokenCount } from '../../lib/format-utils'
 
@@ -44,6 +45,7 @@ interface ReportDetailsProps {
 
 export function ReportDetails(props: ReportDetailsProps) {
   const { contextDigestJson, totalCostCents } = props
+  const showCost = useShowPrices() && totalCostCents > 0
   const [expanded, setExpanded] = useState(false)
 
   const digest = useMemo(() => {
@@ -72,7 +74,7 @@ export function ReportDetails(props: ReportDetailsProps) {
         <span>Details</span>
         {!expanded && (
           <span className="ml-1 text-gray-300 dark:text-gray-600">
-            {totalCostCents > 0 && `· $${(totalCostCents / 100).toFixed(2)} API usage`}
+            {showCost && `· $${(totalCostCents / 100).toFixed(2)} API usage`}
             {digest.total_input_tokens
               ? ` · ${formatTokens(digest.total_input_tokens + (digest.total_output_tokens ?? 0))} tokens`
               : ''}
@@ -118,7 +120,7 @@ export function ReportDetails(props: ReportDetailsProps) {
 
             {/* Row 1: Session API usage + Tokens */}
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400">
-              {totalCostCents > 0 && (
+              {showCost && (
                 <span title="Computed from priced session totals">
                   API usage:{' '}
                   <span className="text-gray-900 dark:text-gray-200 font-medium">
