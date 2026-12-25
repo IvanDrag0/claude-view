@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 COMMON_GIT_DIR="$(git -C "$ROOT" rev-parse --git-common-dir)"
 case "$COMMON_GIT_DIR" in
-  /*) ;;
+  /* | [A-Za-z]:*) ;; # the second form is Windows
   *) COMMON_GIT_DIR="$ROOT/$COMMON_GIT_DIR" ;;
 esac
 COMMON_ROOT="$(cd "$COMMON_GIT_DIR/.." && pwd)"
@@ -49,7 +49,11 @@ fi
 
 active_paths_file="$(mktemp)"
 trap 'rm -f "$active_paths_file"' EXIT
-git -C "$ROOT" worktree list --porcelain | sed -n 's/^worktree //p' >"$active_paths_file"
+git -C "$ROOT" worktree list --porcelain | sed -n 's/^worktree //p' |
+  while IFS= read -r path; do
+    # Git prints D:/... on Windows; pwd gives the form the loop below compares.
+    (cd "$path" 2>/dev/null && pwd) || true
+  done >"$active_paths_file"
 
 size_of() {
   local path="$1"
@@ -95,7 +99,7 @@ for dir in "$WORKTREES_DIR"/*; do
     gitdir_line="$(sed -n 's/^gitdir: //p' "$dir/.git" | head -n 1)"
     if [ -n "$gitdir_line" ]; then
       case "$gitdir_line" in
-        /*) admin_dir="$gitdir_line" ;;
+        /* | [A-Za-z]:*) admin_dir="$gitdir_line" ;;
         *) admin_dir="$dir/$gitdir_line" ;;
       esac
       if [ ! -e "$admin_dir" ]; then

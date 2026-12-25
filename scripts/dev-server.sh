@@ -36,4 +36,4 @@ export SUPABASE_URL="${SUPABASE_URL:-https://iebjyftoadahqptmfcio.supabase.co}"
 export SHARE_WORKER_URL="${SHARE_WORKER_URL:-}"
 export SHARE_VIEWER_URL="${SHARE_VIEWER_URL:-}"
 
-exec cargo watch -w crates -s './scripts/cq run -p claude-view-server'
+exec cargo watch -w crates -s 'node tools/bash.mts scripts/cq run -p claude-view-server'

@@ -48,3 +48,7 @@ pre-push:
       run: |
         unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
         bash test/post-merge-regen-types.test.sh
+    worktree-storage:
+      run: |
+        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+        bash test/worktree-storage.test.sh
