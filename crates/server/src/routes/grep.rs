@@ -2,7 +2,7 @@
 //!
 //! Scans `~/.claude/projects/`, and the archive folder on request, for session
 //! JSONL files.
-//! Used by `search_service::execute_search()` for session search.
+//! Used by `search_service::search_files()` for session search.
 
 use std::collections::HashSet;
 
@@ -15,7 +15,7 @@ use crate::error::ApiError;
 /// Optionally keep only the given session IDs.
 /// With `include_archive`, scan the archive folder too.
 ///
-/// Used by `search_service::execute_search()`.
+/// Used by `search_service::search_files()`.
 pub fn collect_jsonl_files(
     session_ids: Option<&HashSet<String>>,
     include_archive: bool,

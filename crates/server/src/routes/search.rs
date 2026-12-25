@@ -2,10 +2,10 @@
 //!
 //! GET /search?q=...&limit=...&offset=...&project=...&branch=...&model=...&after=...&before=...
 //!
-//! Thin wrapper around `search_service::execute_search()`.
+//! Thin wrapper around `search_service::search_files()`.
 
 use crate::error::{ApiError, ApiResult};
-use crate::search_service::{comma_list, day_start, execute_search, SearchFilters};
+use crate::search_service::{comma_list, day_start, search_files, SearchFilters};
 use crate::state::AppState;
 use axum::{
     extract::{Query, State},
@@ -64,6 +64,6 @@ pub async fn search_handler(
         ..Default::default()
     };
 
-    let response = execute_search(&state, q, filters, limit, offset, false).await?;
+    let response = search_files(&state, q, filters, limit, offset, false, false).await?;
     Ok(Json(response))
 }

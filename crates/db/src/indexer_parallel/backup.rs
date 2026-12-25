@@ -405,13 +405,6 @@ pub async fn ingest_backup_sessions(db: &Database) -> (usize, usize) {
                         format!("Topology update session_stats {}: {e}", session.parsed.id)
                     })?;
                 }
-
-                // CQRS Phase 6.4: turns + invocations tables retired in
-                // migration 87. Per-model and per-invocable aggregates now
-                // live on `session_stats` JSON columns (written by
-                // indexer_v2). The parser fields `session.turns` and
-                // `session.classified_invocations` remain computed; they
-                // go dead when indexer_parallel is retired in E.5.
             }
 
             tx.commit()

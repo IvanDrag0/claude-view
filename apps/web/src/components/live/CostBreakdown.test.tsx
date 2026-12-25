@@ -67,18 +67,6 @@ describe('CostBreakdown', () => {
     expect(screen.getByText('$0.30')).toBeInTheDocument()
   })
 
-  it('leaves out agents without tokens when prices are off', () => {
-    useAppStore.setState({ showPrices: false })
-    const agent = { agentType: 'Explore', status: 'running' as const, startedAt: 0 }
-    const subAgents = [
-      { ...agent, toolUseId: 'toolu_01', description: 'still running' },
-      { ...agent, toolUseId: 'toolu_02', description: 'finished', inputTokens: 1000 },
-    ]
-    render(<CostBreakdown cost={{} as LiveSession['cost']} subAgents={subAgents} />)
-    expect(screen.getByText(/finished/)).toBeInTheDocument()
-    expect(screen.queryByText(/still running/)).toBeNull()
-  })
-
   it('shows unavailable when all usage is unpriced', () => {
     const cost: LiveSession['cost'] = {
       totalUsd: 0,

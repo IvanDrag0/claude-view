@@ -116,18 +116,6 @@ fn newest_sessions(mut files: Vec<JsonlFile>, limit: usize, offset: usize) -> Se
     }
 }
 
-/// Search the sessions that are not in the archive folder.
-pub async fn execute_search(
-    state: &Arc<AppState>,
-    query: &str,
-    filters: SearchFilters,
-    limit: usize,
-    offset: usize,
-    skip_snippets: bool,
-) -> Result<SearchResponse, ApiError> {
-    search_files(state, query, filters, limit, offset, skip_snippets, false).await
-}
-
 /// The ONE search function, behind every search entry point.
 /// With `include_archive`, it reads the archive folder too.
 pub(crate) async fn search_files(
