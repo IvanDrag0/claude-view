@@ -82,117 +82,112 @@ export function cycleMode(current: PermissionMode): PermissionMode {
 
 export function ModeSwitch({ mode, onModeChange, disabled }: ModeSwitchProps) {
   const [open, setOpen] = useState(false)
-  const [confirmBypass, setConfirmBypass] = useState(false)
   const config = MODE_CONFIG[mode]
   const Icon = config.icon
 
-  const handleSelect = (m: PermissionMode) => {
-    if (m === 'bypassPermissions') {
-      setConfirmBypass(true)
-      return
-    }
-    onModeChange(m)
-  }
-
-  const handleConfirmBypass = () => {
-    setConfirmBypass(false)
-    onModeChange('bypassPermissions')
-  }
-
   return (
-    <>
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            className={cn(
-              'inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium transition-colors duration-150',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1',
-              config.pillBg,
-              config.pillText,
-              disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:opacity-80',
-            )}
-            aria-label={`Mode: ${config.label}. Click to change.`}
-          >
-            <Icon className="w-3 h-3" aria-hidden="true" />
-            <span>{config.label}</span>
-            <ChevronDown className="w-3 h-3" aria-hidden="true" />
-          </button>
-        </Popover.Trigger>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={cn(
+            'inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium transition-colors duration-150',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1',
+            config.pillBg,
+            config.pillText,
+            disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:opacity-80',
+          )}
+          aria-label={`Mode: ${config.label}. Click to change.`}
+        >
+          <Icon className="w-3 h-3" aria-hidden="true" />
+          <span>{config.label}</span>
+          <ChevronDown className="w-3 h-3" aria-hidden="true" />
+        </button>
+      </Popover.Trigger>
 
-        <Popover.Portal>
-          <Popover.Content
-            side="top"
-            sideOffset={6}
-            align="start"
-            className="z-50 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-1 animate-in fade-in-0 zoom-in-95"
-          >
-            {MODES.map((m) => {
-              const mc = MODE_CONFIG[m]
-              const ModeIcon = mc.icon
-              const isActive = m === mode
-              return (
-                <Popover.Close key={m} asChild>
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(m)}
-                    className={cn(
-                      'flex items-center gap-2 w-full px-3 py-2 text-sm rounded-md transition-colors cursor-pointer',
-                      isActive
-                        ? `${mc.activeBg} ${mc.activeText} font-medium`
-                        : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800',
-                    )}
-                  >
-                    <ModeIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <div className="text-left">
-                      <div>{mc.label}</div>
-                      <div className="text-xs opacity-70">{mc.description}</div>
-                    </div>
-                  </button>
-                </Popover.Close>
-              )
-            })}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-
-      <AlertDialog.Root open={confirmBypass} onOpenChange={setConfirmBypass}>
-        <AlertDialog.Portal>
-          <AlertDialogOverlay className="animate-in fade-in-0" />
-          <AlertDialogContent className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-6 max-w-sm mx-4 animate-in fade-in-0 zoom-in-95">
-            <AlertDialog.Title className="flex items-center gap-2 mb-3">
-              <ShieldOff className="w-5 h-5 text-red-500" />
-              <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                Enable Trust All Mode?
-              </span>
-            </AlertDialog.Title>
-            <AlertDialog.Description className="text-xs text-gray-600 dark:text-gray-400 mb-4">
-              This mode auto-approves ALL tool executions including destructive operations like file
-              deletion and command execution. Use only when you fully trust the session.
-            </AlertDialog.Description>
-            <div className="flex gap-2 justify-end">
-              <AlertDialog.Cancel asChild>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          sideOffset={6}
+          align="start"
+          className="z-50 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-1 animate-in fade-in-0 zoom-in-95"
+        >
+          {MODES.map((m) => {
+            const mc = MODE_CONFIG[m]
+            const ModeIcon = mc.icon
+            const isActive = m === mode
+            return (
+              <Popover.Close key={m} asChild>
                 <button
                   type="button"
-                  className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  onClick={() => onModeChange(m)}
+                  className={cn(
+                    'flex items-center gap-2 w-full px-3 py-2 text-sm rounded-md transition-colors cursor-pointer',
+                    isActive
+                      ? `${mc.activeBg} ${mc.activeText} font-medium`
+                      : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800',
+                  )}
                 >
-                  Cancel
+                  <ModeIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="text-left">
+                    <div>{mc.label}</div>
+                    <div className="text-xs opacity-70">{mc.description}</div>
+                  </div>
                 </button>
-              </AlertDialog.Cancel>
-              <AlertDialog.Action asChild>
-                <button
-                  type="button"
-                  onClick={handleConfirmBypass}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
-                >
-                  Enable Trust All
-                </button>
-              </AlertDialog.Action>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog.Portal>
-      </AlertDialog.Root>
-    </>
+              </Popover.Close>
+            )
+          })}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+interface BypassConfirmDialogProps {
+  open: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}
+
+/** Asked before bypassPermissions takes effect, whichever control chose it. */
+export function BypassConfirmDialog({ open, onConfirm, onCancel }: BypassConfirmDialogProps) {
+  return (
+    <AlertDialog.Root open={open} onOpenChange={(next) => !next && onCancel()}>
+      <AlertDialog.Portal>
+        <AlertDialogOverlay className="animate-in fade-in-0" />
+        <AlertDialogContent className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-6 max-w-sm mx-4 animate-in fade-in-0 zoom-in-95">
+          <AlertDialog.Title className="flex items-center gap-2 mb-3">
+            <ShieldOff className="w-5 h-5 text-red-500" />
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Enable Trust All Mode?
+            </span>
+          </AlertDialog.Title>
+          <AlertDialog.Description className="text-xs text-gray-600 dark:text-gray-400 mb-4">
+            This mode auto-approves ALL tool executions including destructive operations like file
+            deletion and command execution. Use only when you fully trust the session.
+          </AlertDialog.Description>
+          <div className="flex gap-2 justify-end">
+            <AlertDialog.Cancel asChild>
+              <button
+                type="button"
+                className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+              >
+                Cancel
+              </button>
+            </AlertDialog.Cancel>
+            <AlertDialog.Action asChild>
+              <button
+                type="button"
+                onClick={onConfirm}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
+              >
+                Enable Trust All
+              </button>
+            </AlertDialog.Action>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   )
 }

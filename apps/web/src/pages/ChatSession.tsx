@@ -10,6 +10,7 @@ import { useLocation } from 'react-router-dom'
 import { ChatInputBar } from '../components/chat/ChatInputBar'
 import { McpPanel } from '../components/chat/McpPanel'
 import { ModelSelector } from '../components/chat/ModelSelector'
+import { BypassConfirmDialog } from '../components/chat/ModeSwitch'
 import { TakeoverConfirmDialog } from '../components/chat/TakeoverConfirmDialog'
 import { WatchingBanner } from '../components/chat/WatchingBanner'
 import { ExpandProvider } from '../contexts/ExpandContext'
@@ -266,7 +267,7 @@ export function ChatSession({
     [dispatch, selectedModel, permMode],
   )
 
-  const handleModeChangePermission = useCallback(
+  const applyMode = useCallback(
     (mode: PermissionMode) => {
       setPermMode(mode)
       try {
@@ -277,6 +278,16 @@ export function ChatSession({
       dispatch({ type: 'SET_PERMISSION_MODE', mode })
     },
     [dispatch],
+  )
+
+  // Every mode control goes through here, so none can enable bypass without asking.
+  const [confirmBypass, setConfirmBypass] = useState(false)
+  const handleModeChangePermission = useCallback(
+    (mode: PermissionMode) => {
+      if (mode === 'bypassPermissions') setConfirmBypass(true)
+      else applyMode(mode)
+    },
+    [applyMode],
   )
 
   // Takeover dialog state
@@ -495,6 +506,15 @@ export function ChatSession({
           />
         </div>
       </div>
+
+      <BypassConfirmDialog
+        open={confirmBypass}
+        onConfirm={() => {
+          setConfirmBypass(false)
+          applyMode('bypassPermissions')
+        }}
+        onCancel={() => setConfirmBypass(false)}
+      />
 
       <TakeoverConfirmDialog
         open={showTakeover}

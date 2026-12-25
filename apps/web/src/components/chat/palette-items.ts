@@ -175,7 +175,7 @@ export function buildPaletteSections(
             callbacks.onPaletteModeChange(id as PermissionMode)
           }
         },
-        warning: 'Changing permissions resumes session. Context re-ingested.',
+        warning: 'Applies to the running session. It does not restart.',
       },
       {
         type: 'link',
