@@ -9,9 +9,9 @@ use super::types::ModelPricing;
 /// so this function serves as a secondary fallback.
 pub fn resolve_model_alias(alias: &str) -> Option<&'static str> {
     match alias {
-        "haiku" => Some("claude-haiku-4-5-20251001"),
-        "sonnet" => Some("claude-sonnet-4-6"),
-        "opus" => Some("claude-opus-4-6"),
+        "haiku" => Some("claude-haiku-5-5"),
+        "sonnet" => Some("claude-sonnet-5-6"),
+        "opus" => Some("claude-opus-5-6"),
         _ if alias.starts_with("claude-") => None,
         _ => None,
     }
@@ -53,12 +53,9 @@ mod tests {
 
     #[test]
     fn test_resolve_model_alias() {
-        assert_eq!(
-            resolve_model_alias("haiku"),
-            Some("claude-haiku-4-5-20251001")
-        );
-        assert_eq!(resolve_model_alias("sonnet"), Some("claude-sonnet-4-6"));
-        assert_eq!(resolve_model_alias("opus"), Some("claude-opus-4-6"));
+        assert_eq!(resolve_model_alias("haiku"), Some("claude-haiku-5-5"));
+        assert_eq!(resolve_model_alias("sonnet"), Some("claude-sonnet-5-6"));
+        assert_eq!(resolve_model_alias("opus"), Some("claude-opus-5-6"));
         assert_eq!(resolve_model_alias("claude-opus-4-6"), None);
         assert_eq!(resolve_model_alias("inherit"), None);
         assert_eq!(resolve_model_alias("unknown"), None);
@@ -72,7 +69,7 @@ mod tests {
             haiku_pricing.is_some(),
             "haiku alias should resolve to pricing"
         );
-        let haiku_direct = pricing.get("claude-haiku-4-5-20251001").unwrap();
+        let haiku_direct = pricing.get("claude-haiku-5-5").unwrap();
         assert_eq!(
             haiku_pricing.unwrap().input_cost_per_token,
             haiku_direct.input_cost_per_token,
@@ -99,8 +96,8 @@ mod tests {
         let full = load_pricing();
         let mut table: HashMap<String, ModelPricing> = HashMap::new();
         table.insert(
-            "claude-opus-4-6".to_string(),
-            full.get("claude-opus-4-6").unwrap().clone(),
+            "claude-opus-5-6".to_string(),
+            full.get("claude-opus-5-6").unwrap().clone(),
         );
         assert!(lookup_pricing("opus", &table).is_some());
     }

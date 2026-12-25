@@ -365,7 +365,7 @@ mod tests {
         assert!(pricing.get("haiku").is_some());
         // Alias should have same rates as target
         let opus_alias = pricing.get("opus").unwrap();
-        let opus_direct = pricing.get("claude-opus-4-6").unwrap();
+        let opus_direct = pricing.get("claude-opus-5-6").unwrap();
         assert_eq!(
             opus_alias.input_cost_per_token,
             opus_direct.input_cost_per_token
