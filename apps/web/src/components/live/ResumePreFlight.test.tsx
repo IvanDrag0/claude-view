@@ -36,13 +36,16 @@ function estimatePayload(overrides: Record<string, unknown> = {}) {
   }
 }
 
+const modelsResponse = () => new Response(JSON.stringify({ models: [], updatedAt: null }))
+
 describe('ResumePreFlight', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
   it('only fetches estimate when open && sessionId', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (input !== '/api/estimate') return modelsResponse()
       return new Response(JSON.stringify(estimatePayload()), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -82,7 +85,8 @@ describe('ResumePreFlight', () => {
   })
 
   it('shows unpriced warning when has_pricing is false', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (input !== '/api/estimate') return modelsResponse()
       return new Response(
         JSON.stringify(
           estimatePayload({ has_pricing: false, first_message_cost: null, per_message_cost: null }),
@@ -139,8 +143,8 @@ describe('ResumePreFlight', () => {
     })
     fireEvent.click(resumeButton)
 
-    // onResume called with ONLY sessionId (no controlId)
-    expect(onResume).toHaveBeenCalledWith('sess-1')
+    // No model picked, so none is passed (and no controlId)
+    expect(onResume).toHaveBeenCalledWith('sess-1', undefined)
     // Dialog closed
     expect(onOpenChange).toHaveBeenCalledWith(false)
     // NO fetch to /api/sessions/resume

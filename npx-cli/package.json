@@ -1,18 +1,18 @@
 {
-  "name": "claude-view",
+  "name": "@ivandrag0/claude-view",
   "version": "0.46.5",
-  "description": "You have 10 Claude sessions running. What are they doing? Live dashboard for Claude Code — monitor every session, track costs, search history, see sub-agents. One command: npx claude-view",
+  "description": "You have 10 Claude sessions running. What are they doing? Live dashboard for Claude Code — monitor every session, track costs, search history, see sub-agents. One command: npx @ivandrag0/claude-view",
   "bin": {
     "claude-view": "./index.js"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tombelieber/claude-view"
+    "url": "https://github.com/IvanDrag0/claude-view"
   },
   "homepage": "https://claudeview.ai",
   "bugs": {
-    "url": "https://github.com/tombelieber/claude-view/issues"
+    "url": "https://github.com/IvanDrag0/claude-view/issues"
   },
   "keywords": [
     "claude",

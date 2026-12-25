@@ -1375,7 +1375,7 @@ fn test_reconciler_backfill_detects_alive_unknown_session() {
         started_at: 1700000000000,
         kind: "interactive".to_string(),
         entrypoint: "cli".to_string(),
-        name: None,
+        ..Default::default()
     }];
 
     // Simulate: empty sessions map (watcher missed the Birth)
@@ -1406,7 +1406,7 @@ fn test_reconciler_backfill_skips_known_session() {
         started_at: 1700000000000,
         kind: "interactive".to_string(),
         entrypoint: "cli".to_string(),
-        name: None,
+        ..Default::default()
     }];
 
     // This session IS already in the map
@@ -1440,7 +1440,7 @@ fn test_reconciler_backfill_skips_dead_pid() {
         started_at: 1700000000000,
         kind: "interactive".to_string(),
         entrypoint: "cli".to_string(),
-        name: None,
+        ..Default::default()
     }];
 
     let known_ids: std::collections::HashSet<String> = std::collections::HashSet::new();

@@ -265,6 +265,30 @@ describe('coordinator', () => {
     expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'POST_FORK' }))
   })
 
+  test('mode shown is the mode in force', () => {
+    const { store: live } = drive(INITIAL, [
+      { type: 'SELECT_SESSION', sessionId: 'abc' },
+      { type: 'HISTORY_OK', blocks: mockBlocks },
+      { type: 'SIDECAR_HAS_SESSION', controlId: 'c1' },
+      { type: 'CONTROL_READY' },
+      { type: 'SERVER_MODE_CONFIRMED', mode: 'bypassPermissions' },
+    ])
+    expect(live.permissionMode).toBe('bypassPermissions')
+
+    const [asked, cmds] = coordinate(live, { type: 'SET_PERMISSION_MODE', mode: 'default' })
+    expect(cmds).toEqual([{ cmd: 'WS_SEND', message: { type: 'set_mode', mode: 'default' } }])
+    expect(asked.permissionMode).toBe('bypassPermissions')
+
+    const [refused] = coordinate(asked, {
+      type: 'SERVER_MODE_REJECTED',
+      mode: 'bypassPermissions',
+    })
+    expect(refused.permissionMode).toBe('bypassPermissions')
+
+    const [confirmed] = coordinate(asked, { type: 'SERVER_MODE_CONFIRMED', mode: 'default' })
+    expect(confirmed.permissionMode).toBe('default')
+  })
+
   // Scenario 10: WS reconnect in sdk_owned
   test('sdk_owned + WS_CLOSE(recoverable) → conn reconnecting', () => {
     const liveStore: ChatPanelStore = {

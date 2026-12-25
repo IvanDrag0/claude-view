@@ -50,7 +50,7 @@ pub fn plan_side_effects(
             });
         }
         SessionMutation::Birth(_) => {
-            // Birth is creation-only. No deferred side effects needed —
+            // No deferred side effects needed —
             // accumulator creation handled by JSONL watcher on first file event.
             // Death watcher registration handled in handle_session_birth().
         }

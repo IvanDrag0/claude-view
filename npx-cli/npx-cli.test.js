@@ -2,6 +2,9 @@ const fs = require('fs')
 const path = require('path')
 const os = require('os')
 const assert = require('assert')
+const { once } = require('events')
+const { spawn, spawnSync } = require('child_process')
+const test = require('node:test')
 
 function testSidecarSetup() {
   console.log('E2E: Testing sidecar setup without npm install...')
@@ -91,3 +94,38 @@ testSidecarSetup()
 testNpxCliNoInstallStep()
 testSupervisorWiring()
 console.log('\nAll E2E tests passed.')
+
+// Only Windows locks the file of a running program.
+test('installs over a running copy', { skip: process.platform !== 'win32' }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-cli-test-'))
+  const cacheDir = path.join(home, '.cache', 'ivandrag0-claude-view')
+  const program = path.join(cacheDir, 'bin', 'claude-view.exe')
+  const page = path.join(cacheDir, 'bin', 'dist', 'index.html')
+  const versionFile = path.join(cacheDir, 'version')
+  fs.mkdirSync(path.dirname(page), { recursive: true })
+  fs.copyFileSync(process.execPath, program)
+  fs.writeFileSync(page, 'old page')
+  fs.writeFileSync(versionFile, '0.0.1')
+
+  const running = spawn(program, ['-e', 'setInterval(() => {}, 1000)'])
+  try {
+    await once(running, 'spawn')
+    const launcher = spawnSync(process.execPath, [path.join(__dirname, 'index.js')], {
+      encoding: 'utf-8',
+      env: { ...process.env, USERPROFILE: home },
+    })
+    assert.strictEqual(
+      launcher.stderr.trim(),
+      'claude-view is still running. Stop it, then try again.',
+    )
+    assert.strictEqual(launcher.status, 1)
+    assert.strictEqual(fs.readFileSync(versionFile, 'utf-8'), '0.0.1')
+    assert.strictEqual(fs.readFileSync(page, 'utf-8'), 'old page')
+    const old = spawnSync(program, ['--version'], { encoding: 'utf-8' })
+    assert.strictEqual(old.stdout.trim(), process.version)
+  } finally {
+    running.kill()
+    await once(running, 'exit')
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  }
+})

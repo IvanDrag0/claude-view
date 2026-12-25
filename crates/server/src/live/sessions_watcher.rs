@@ -1,8 +1,9 @@
 //! File watcher for every configured `{config_dir}/sessions/` directory —
 //! hook-free lifecycle detection.
 //!
-//! Watches for create/delete events on session JSON files:
+//! Watches for events on session JSON files:
 //! - Create → new Claude Code session started (extract kind/entrypoint/sessionId)
+//! - Modify → Claude Code changed its status in the file
 //! - Delete → session process exited cleanly
 //!
 //! This is the **primary lifecycle source** — hooks provide rich state (agent_state,
@@ -21,7 +22,7 @@ use claude_view_core::session_files::{self, ActiveSession};
 /// Events emitted by the sessions watcher.
 #[derive(Debug, Clone)]
 pub enum SessionLifecycleEvent {
-    /// A new session file was created — process started.
+    /// A session file was created or changed — process started or changed status.
     Born { pid: u32, session: ActiveSession },
     /// A session file was deleted — process exited cleanly.
     Exited { pid: u32 },
@@ -186,7 +187,8 @@ fn handle_notify_event(
                 }
             }
             EventKind::Modify(_) => {
-                // Session files are write-once, but some FSes report Create as Modify
+                // Claude Code rewrites the file when its status changes. Some
+                // FSes also report Create as Modify.
                 if let Some(session) = session_files::parse_session_file(path) {
                     if session.pid != pid {
                         warn!(

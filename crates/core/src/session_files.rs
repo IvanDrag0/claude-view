@@ -14,7 +14,7 @@ use ts_rs::TS;
 /// Written by Claude Code CLI — external data we don't control.
 /// Every field uses `#[serde(default)]` so missing fields never
 /// cause silent deserialization failures.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS, utoipa::ToSchema)]
 #[cfg_attr(feature = "codegen", ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveSession {
@@ -41,6 +41,17 @@ pub struct ActiveSession {
     /// Present when user starts session with explicit name.
     #[serde(default)]
     pub name: Option<String>,
+    /// What Claude Code is doing: "busy", "waiting" or "idle".
+    /// Absent in files of older Claude Code versions.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// What a "waiting" session waits for, e.g. "permission prompt".
+    #[serde(default)]
+    pub waiting_for: Option<String>,
+    /// Unix timestamp (milliseconds) when `status` last changed.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub status_updated_at: Option<i64>,
 }
 
 /// Scan ~/.claude/sessions/ for all active session files.

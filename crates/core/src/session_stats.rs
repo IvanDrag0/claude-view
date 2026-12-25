@@ -6,11 +6,12 @@
 //! Performance: Benchmarked at 0.28ms for p95 session (813KB). This is
 //! fast enough for on-demand reads — no caching layer needed yet.
 //!
-//! Key design choice: assistant messages appear multiple times in JSONL
-//! as content streams in. Each duplicate carries cumulative usage. We
-//! take the **last** occurrence of each message ID (final token counts).
+//! Key design choice: one assistant message spans several JSONL lines,
+//! each with its own content blocks and a copy of the message's usage. We
+//! add up the blocks over all lines (a repeated tool-use ID counts once) and
+//! take usage from the **last** line of each message ID (final token counts).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -163,12 +164,15 @@ pub struct CacheCreationSplit {
     pub ephemeral_1h_input_tokens: u64,
 }
 
-/// Snapshot of one assistant message (last occurrence wins).
+/// Model and usage of one assistant message (last occurrence wins).
 struct AssistantSnapshot {
     model: Option<String>,
     usage: Option<StatsUsage>,
-    tool_names: Vec<String>,
-    thinking_count: u32,
+}
+
+/// Log how many malformed lines a parse of session JSONL skipped.
+pub fn warn_skipped_lines(count: usize) {
+    tracing::warn!(count, "skipped malformed session JSONL lines");
 }
 
 /// Extract all session stats from a JSONL file.
@@ -187,6 +191,8 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
     let mut assistant_msgs: HashMap<String, AssistantSnapshot> = HashMap::new();
     // For messages without an ID, use a synthetic key
     let mut anon_counter: u32 = 0;
+    let mut tool_names: Vec<String> = Vec::new();
+    let mut seen_tool_ids: HashSet<&str> = HashSet::new();
 
     let mut first_ts: Option<&str> = None;
     let mut last_ts: Option<&str> = None;
@@ -196,7 +202,7 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
 
     // ── Track new Phase 7.c fields ──
     let mut file_edit_counts: HashMap<String, u32> = HashMap::new();
-    let mut skills_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut skills_set: HashSet<String> = HashSet::new();
 
     for line in lines {
         // Track timestamps
@@ -236,14 +242,17 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
                 });
 
                 // Extract content block info
-                let mut tool_names = Vec::new();
-                let mut thinking_count: u32 = 0;
                 let mut text_content: Option<String> = None;
 
                 if let Some(arr) = msg.content.as_array() {
                     for block in arr {
                         match block.get("type").and_then(|t| t.as_str()) {
-                            Some("tool_use") => {
+                            Some("tool_use")
+                                if block
+                                    .get("id")
+                                    .and_then(|id| id.as_str())
+                                    .is_none_or(|id| seen_tool_ids.insert(id)) =>
+                            {
                                 if let Some(name) = block.get("name").and_then(|n| n.as_str()) {
                                     tool_names.push(invocation_key(name, block.get("input")));
                                     // Track skills invoked
@@ -270,7 +279,7 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
                                 }
                             }
                             Some("thinking") => {
-                                thinking_count += 1;
+                                stats.thinking_block_count += 1;
                             }
                             Some("text") => {
                                 if let Some(t) = block.get("text").and_then(|t| t.as_str())
@@ -298,8 +307,6 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
                     AssistantSnapshot {
                         model: msg.model.clone(),
                         usage: msg.usage.clone(),
-                        tool_names,
-                        thinking_count,
                     },
                 );
             }
@@ -356,22 +363,20 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
                 }
             }
         }
+    }
 
-        stats.thinking_block_count += snap.thinking_count;
-
-        for name in &snap.tool_names {
-            stats.tool_call_count += 1;
-            *stats.invocation_counts.entry(name.clone()).or_default() += 1;
-            // Tool-breakdown counts match the **base** name (before `:sub`),
-            // so skill/agent variants still roll up under their parent tool.
-            let base = name.split(':').next().unwrap_or(name);
-            match base {
-                "Read" | "NotebookRead" => stats.files_read_count += 1,
-                "Edit" | "Write" | "NotebookEdit" => stats.files_edited_count += 1,
-                "Bash" => stats.bash_count += 1,
-                "Agent" | "Task" => stats.agent_spawn_count += 1,
-                _ => {}
-            }
+    for name in &tool_names {
+        stats.tool_call_count += 1;
+        *stats.invocation_counts.entry(name.clone()).or_default() += 1;
+        // Tool-breakdown counts match the **base** name (before `:sub`),
+        // so skill/agent variants still roll up under their parent tool.
+        let base = name.split(':').next().unwrap_or(name);
+        match base {
+            "Read" | "NotebookRead" => stats.files_read_count += 1,
+            "Edit" | "Write" | "NotebookEdit" => stats.files_edited_count += 1,
+            "Bash" => stats.bash_count += 1,
+            "Agent" | "Task" => stats.agent_spawn_count += 1,
+            _ => {}
         }
     }
 
@@ -499,10 +504,10 @@ mod tests {
         make_jsonl(
             &path,
             &[
-                // msg_1 streaming: first chunk (incomplete)
+                // msg_1, first line: thinking block
                 r#"{"type":"assistant","message":{"id":"msg_1","model":"claude-sonnet-4-5-20250514","role":"assistant","content":[{"type":"thinking","thinking":"..."}],"usage":{"input_tokens":1000,"output_tokens":10,"cache_read_input_tokens":200,"cache_creation_input_tokens":100}}}"#,
-                // msg_1 streaming: final chunk (stop_reason set, higher output)
-                r#"{"type":"assistant","message":{"id":"msg_1","model":"claude-sonnet-4-5-20250514","role":"assistant","content":[{"type":"thinking","thinking":"..."},{"type":"tool_use","id":"t1","name":"Read","input":{}}],"usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":200,"cache_creation_input_tokens":100},"stop_reason":"tool_use"}}"#,
+                // msg_1, last line: tool block (stop_reason set, higher output)
+                r#"{"type":"assistant","message":{"id":"msg_1","model":"claude-sonnet-4-5-20250514","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}],"usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":200,"cache_creation_input_tokens":100},"stop_reason":"tool_use"}}"#,
                 // msg_2: separate message
                 r#"{"type":"assistant","message":{"id":"msg_2","model":"claude-sonnet-4-5-20250514","role":"assistant","content":[{"type":"text","text":"Done"}],"usage":{"input_tokens":1500,"output_tokens":50,"cache_read_input_tokens":500,"cache_creation_input_tokens":0},"stop_reason":"end_turn"}}"#,
             ],

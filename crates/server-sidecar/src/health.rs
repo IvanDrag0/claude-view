@@ -74,14 +74,9 @@ impl SidecarManager {
             "{}/api/sidecar/sessions/{}/resume",
             self.base_url, session_id
         );
-        let body = serde_json::json!({
-            "model": "claude-sonnet-4-20250514",
-        });
-
         let client = reqwest::Client::new();
         let resp = client
             .post(&url)
-            .json(&body)
             .send()
             .await
             .map_err(|e| SidecarError::RequestError(format!("Resume request: {e}")))?;

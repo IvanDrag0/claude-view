@@ -5,6 +5,7 @@
 //! local-LLM/sidecar shutdown, and the 2-second grace window are all
 //! unchanged from the pre-split runtime.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -35,6 +36,7 @@ pub async fn run(
     sidecar: Arc<SidecarManager>,
 ) -> Result<()> {
     let shutdown_port = port;
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             // Listen for both SIGINT (Ctrl+C) and SIGTERM (kill, Docker, systemd).

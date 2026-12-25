@@ -195,6 +195,14 @@ pub(crate) fn unix_now() -> i64 {
         .as_secs() as i64
 }
 
+/// Current Unix timestamp in milliseconds.
+pub(crate) fn unix_now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
 /// Convert milliseconds (as used in pid.json startedAt) to seconds.
 pub(crate) fn ms_to_secs(ms: i64) -> i64 {
     ms / 1000

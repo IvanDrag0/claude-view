@@ -69,10 +69,12 @@ pub async fn get_memory_file(
     Query(query): Query<MemoryFileQuery>,
 ) -> ApiResult<Json<MemoryEntry>> {
     let path = query.path;
-    let entry = tokio::task::spawn_blocking(move || memory_files::read_memory_file(&path))
-        .await
-        .map_err(|e| ApiError::Internal(format!("Task join error: {e}")))?
-        .ok_or_else(|| ApiError::NotFound("Memory file not found".to_string()))?;
+    let entry = tokio::task::spawn_blocking(move || {
+        memory_files::read_memory_file(&memory_files::claude_dir()?, &path)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Task join error: {e}")))?
+    .ok_or_else(|| ApiError::NotFound("Memory file not found".to_string()))?;
 
     Ok(Json(entry))
 }

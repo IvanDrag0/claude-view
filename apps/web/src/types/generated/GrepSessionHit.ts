@@ -9,5 +9,9 @@ export type GrepSessionHit = {
   project: string
   projectPath: string
   modifiedAt: number
+  /**
+   * Every matching line, including those left out of `matches`.
+   */
+  matchCount: number
   matches: Array<GrepLineMatch>
 }

@@ -3,10 +3,12 @@
 //! Routes a `SessionMutation` to the appropriate apply function and handles
 //! cross-source field merging (model, context_window_tokens, turn_count).
 
+use crate::live::manager::helpers::unix_now_ms;
 use crate::live::mutation::apply_control::apply_control;
 use crate::live::mutation::apply_interaction::apply_interaction;
 use crate::live::mutation::apply_lifecycle::apply_lifecycle;
 use crate::live::mutation::apply_reconcile::apply_reconcile;
+use crate::live::mutation::apply_session_file::apply_session_file;
 use crate::live::mutation::apply_statusline::apply_statusline;
 use crate::live::mutation::types::{LifecycleEvent, SessionMutation};
 use crate::live::state::{LiveSession, SessionStatus};
@@ -83,11 +85,7 @@ pub fn apply_mutation_to_session(
             apply_interaction(&mut session.pending_interaction, action);
             None
         }
-        SessionMutation::Birth(_) => {
-            // Birth is creation-only — factory sets Working status.
-            // No status change or field mutation needed.
-            None
-        }
+        SessionMutation::Birth(file) => apply_session_file(&mut session.hook, file, unix_now_ms()),
     }
 }
 

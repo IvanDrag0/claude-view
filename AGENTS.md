@@ -45,8 +45,12 @@ in `harness.config.json` and `tools/speed-budgets.json`.
 - Do not add or rely on remote CI for quality gates in this repo.
 - All CI checks must be local-bounded and enforced through local scripts or
   local git hooks such as `./scripts/ci-local.sh` and `lefthook` pre-push.
-- GitHub Actions are reserved for release builds and release publishing only.
-- Do not recreate push or pull-request GitHub Actions workflows for lint,
+- GitHub Actions are reserved for release builds and release publishing, with the
+  one exception below.
+- Exception by the owner: `.github/workflows/test.yml` runs the checks on Windows,
+  macOS and Linux, on push to `main` and by hand, because one PC cannot test
+  three systems. It does not replace the local gates.
+- Do not add other push or pull-request GitHub Actions workflows for lint,
   typecheck, tests, contract checks, or drift checks.
 
 ## Cargo Rules

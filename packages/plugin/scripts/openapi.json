@@ -5762,6 +5762,28 @@
             "type": "integer",
             "format": "int64",
             "description": "Unix timestamp (milliseconds) when the session started."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Claude Code is doing: \"busy\", \"waiting\" or \"idle\".\nAbsent in files of older Claude Code versions."
+          },
+          "statusUpdatedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix timestamp (milliseconds) when `status` last changed."
+          },
+          "waitingFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a \"waiting\" session waits for, e.g. \"permission prompt\"."
           }
         }
       },

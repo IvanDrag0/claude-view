@@ -1,6 +1,6 @@
 //! Main `process_single_line` method on `LiveSessionManager`.
 
-use claude_view_core::live_parser::LineType;
+use claude_view_core::live_parser::{LineType, LiveLine};
 
 use crate::live::state::HookEvent;
 
@@ -13,11 +13,19 @@ use super::progress::process_progress_items;
 use super::sub_agents::process_sub_agents;
 use super::tokens::{accumulate_tokens, accumulate_turn_cost};
 
+/// Whether the user typed this line, as opposed to a tool result or injected text.
+fn is_turn_start(line: &LiveLine) -> bool {
+    line.line_type == LineType::User
+        && !line.is_meta
+        && !line.is_tool_result_continuation
+        && !line.has_system_prefix
+}
+
 impl LiveSessionManager {
     /// Process a single parsed JSONL line, updating the accumulator.
     pub(in crate::live::manager) fn process_single_line(
         &self,
-        line: &claude_view_core::live_parser::LiveLine,
+        line: &LiveLine,
         acc: &mut SessionAccumulator,
         last_activity_at: i64,
         session_id: &str,
@@ -116,7 +124,9 @@ impl LiveSessionManager {
 
         // Track user messages
         if line.line_type == LineType::User {
-            acc.user_turn_count += 1;
+            if is_turn_start(line) {
+                acc.user_turn_count += 1;
+            }
             if !line.is_meta && !line.content_preview.is_empty() {
                 if acc.first_user_message.is_empty() {
                     acc.first_user_message = line.content_preview.clone();
@@ -141,10 +151,7 @@ impl LiveSessionManager {
         }
 
         // Track current turn start time
-        if line.line_type == LineType::User
-            && !line.is_meta
-            && !line.is_tool_result_continuation
-            && !line.has_system_prefix
+        if is_turn_start(line)
             && let Some(ref ts) = line.timestamp
         {
             acc.current_turn_started_at = parse_timestamp_to_unix(ts);
@@ -195,5 +202,29 @@ impl LiveSessionManager {
 
         // Phase classification
         process_phase_classification(line, acc, session_id, &self.dirty_tx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::reaper::tests::make_test_manager;
+    use super::*;
+    use claude_view_core::live_parser::parse_single_line;
+
+    #[tokio::test]
+    async fn turn_count_ignores_tool_results() {
+        let (manager, _rx, _snap_rx) = make_test_manager().await;
+        let mut acc = SessionAccumulator::new();
+        let prompt = r#"{"type":"user","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"Fix the login page"}}"#;
+        let tool_result = r#"{"type":"user","timestamp":"2026-01-01T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}"#;
+
+        for _ in 0..2 {
+            for raw in std::iter::once(prompt).chain([tool_result; 5]) {
+                let line = parse_single_line(raw.as_bytes(), &manager.finders);
+                manager.process_single_line(&line, &mut acc, 0, "session", &mut Vec::new());
+            }
+        }
+
+        assert_eq!(acc.user_turn_count, 2);
     }
 }

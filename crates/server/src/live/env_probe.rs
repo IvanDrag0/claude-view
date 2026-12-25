@@ -15,8 +15,6 @@
 //!   `/bin/sleep`) return a blank env line — but Claude is a user binary
 //!   (Homebrew / ~/.bun/bin / /usr/local/bin), so SIP never applies to us.
 
-use std::process::Command;
-
 /// Parsed TMUX env from a process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TmuxEnv {
@@ -99,7 +97,7 @@ fn read_raw_env(pid: u32) -> Option<String> {
     // Env vars are appended after the command line, space-separated.
     // We only care about TMUX= / TMUX_PANE= prefixes so we return the whole
     // line and let parse_tmux_env split it.
-    let output = Command::new("ps")
+    let output = std::process::Command::new("ps")
         .args(["eww", "-p", &pid.to_string()])
         .output()
         .ok()?;
@@ -123,6 +121,7 @@ fn read_raw_env(_pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn parses_linux_environ_format() {

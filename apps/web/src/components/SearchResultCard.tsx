@@ -116,7 +116,11 @@ export function SearchResultCard({ hit, isSelected, onSelect }: SearchResultCard
             }}
             className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
           >
-            {expanded ? 'Hide matches' : `Show all ${hit.matchCount} matches`}
+            {expanded
+              ? 'Hide matches'
+              : hit.matches.length < hit.matchCount
+                ? `Show first ${hit.matches.length} of ${hit.matchCount} matches`
+                : `Show all ${hit.matchCount} matches`}
           </button>
 
           {expanded && (

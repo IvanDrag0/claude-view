@@ -13,6 +13,7 @@
 //!   - WS  /ws/chat/*         → WebSocket relay to sidecar (SDK chat)
 //!   - WS  /ws/terminal/*     → (removed: now handled by Rust-native portable-pty)
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ use axum::{
     body::Body,
     extract::{ws::WebSocket, Request, State, WebSocketUpgrade},
     http::{header, HeaderMap, Method, StatusCode},
-    middleware::{self, Next},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{any, get},
     Router,
@@ -53,28 +54,32 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/ws/chat/{session_id}", get(ws_proxy_handler))
         .route("/api/sidecar/{*rest}", any(http_proxy_handler))
-        .route_layer(middleware::from_fn(guard_sidecar_access))
 }
 
-/// Validate the original browser request before starting or recovering the sidecar.
-/// The WebSocket relay creates a new request without the browser's Origin, so
-/// checking only the sidecar would otherwise leave that path unprotected.
-async fn guard_sidecar_access(req: Request, next: Next) -> Response {
-    if !allows_sidecar_access(req.headers()) {
-        return error_response(
-            StatusCode::FORBIDDEN,
-            "Sidecar access is restricted to localhost",
-        );
+/// Refuse requests that name another host or come from another website, on every route.
+/// `bound` is the address the server listens on. The sidecar's own check is not enough:
+/// the WebSocket relay creates a new request without the browser's Origin.
+pub(crate) async fn guard_access(
+    State(bound): State<IpAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if allows_access(req.headers(), bound) {
+        return next.run(req).await;
     }
-    next.run(req).await
+    error_response(
+        StatusCode::FORBIDDEN,
+        "Requests from other sites or for other hosts are refused",
+    )
 }
 
-fn allows_sidecar_access(headers: &HeaderMap) -> bool {
+fn allows_access(headers: &HeaderMap, bound: IpAddr) -> bool {
     let mut hosts = headers.get_all(header::HOST).iter();
     let Some(host) = hosts.next().and_then(|value| value.to_str().ok()) else {
         return false;
     };
-    if hosts.next().is_some() || !is_loopback_authority(host) {
+    let host_allowed = is_loopback_authority(host) || is_bound_authority(host, bound);
+    if hosts.next().is_some() || !host_allowed {
         return false;
     }
 
@@ -87,9 +92,19 @@ fn allows_sidecar_access(headers: &HeaderMap) -> bool {
         && origin.to_str().is_ok_and(|origin| {
             origin.split_once("://").is_some_and(|(scheme, authority)| {
                 (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-                    && is_loopback_authority(authority)
+                    && (is_loopback_authority(authority) || authority == host)
             })
         })
+}
+
+/// Accept the address the server listens on. When it listens on every address, accept any
+/// literal IP: a page can only point a host name at this machine, not an address.
+fn is_bound_authority(authority: &str, bound: IpAddr) -> bool {
+    authority
+        .parse::<SocketAddr>()
+        .map(|addr| addr.ip())
+        .or_else(|_| authority.trim_matches(['[', ']']).parse())
+        .is_ok_and(|ip: IpAddr| ip == bound || bound.is_unspecified())
 }
 
 /// Accept exact loopback names only, with an optional valid numeric port.
@@ -455,6 +470,7 @@ fn tungstenite_to_axum(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::middleware::from_fn_with_state;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
 
@@ -464,6 +480,7 @@ mod tests {
             StatusCode::NO_CONTENT
         }
 
+        let bound = IpAddr::from([127, 0, 0, 1]);
         Router::new()
             .route("/api/sidecar/{*rest}", any(handler))
             .route(
@@ -473,7 +490,7 @@ mod tests {
                     StatusCode::NO_CONTENT
                 }),
             )
-            .route_layer(middleware::from_fn(guard_sidecar_access))
+            .route_layer(from_fn_with_state(bound, guard_access))
             .with_state(calls)
     }
 

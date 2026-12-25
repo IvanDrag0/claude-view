@@ -19,7 +19,7 @@ export type SessionState =
 export interface ControlSession {
   controlId: string
   sessionId: string
-  model: string
+  model?: string
   query: Query
   bridge: MessageBridge
   abort: AbortController

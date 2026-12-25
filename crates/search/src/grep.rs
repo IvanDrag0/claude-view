@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use grep_matcher::Matcher;
 use grep_regex::RegexMatcherBuilder;
@@ -12,7 +12,8 @@ pub struct GrepOptions {
     pub pattern: String,
     pub case_sensitive: bool,
     pub whole_word: bool,
-    pub limit: usize,
+    /// Matching lines kept per session; the rest are only counted.
+    pub matches_per_session: usize,
 }
 
 /// Metadata for one JSONL file to search.
@@ -24,7 +25,7 @@ pub struct JsonlFile {
     pub modified_at: i64,
 }
 
-/// Search raw JSONL files for a regex pattern using ripgrep core crates.
+/// Search every JSONL file for a regex pattern using ripgrep core crates, newest first.
 pub fn grep_files(files: &[JsonlFile], opts: &GrepOptions) -> Result<GrepResponse, GrepError> {
     if files.is_empty() {
         return Ok(GrepResponse {
@@ -46,142 +47,125 @@ pub fn grep_files(files: &[JsonlFile], opts: &GrepOptions) -> Result<GrepRespons
         .build(&opts.pattern)
         .map_err(|e| GrepError::InvalidPattern(e.to_string()))?;
 
-    let total_matches = AtomicUsize::new(0);
-    let limit_reached = AtomicBool::new(false);
-    let session_hits: std::sync::Mutex<Vec<GrepSessionHit>> = std::sync::Mutex::new(Vec::new());
+    let mut newest_first: Vec<&JsonlFile> = files.iter().collect();
+    newest_first.sort_by_key(|file| (std::cmp::Reverse(file.modified_at), &file.session_id));
+
+    let next_file = AtomicUsize::new(0);
+    let session_hits: std::sync::Mutex<Vec<(usize, GrepSessionHit)>> =
+        std::sync::Mutex::new(Vec::new());
 
     let parallelism = std::thread::available_parallelism()
         .map(|n| n.get())
-        .unwrap_or(4);
-
-    let pattern = opts.pattern.clone();
-    let case_sensitive = opts.case_sensitive;
-    let whole_word = opts.whole_word;
+        .unwrap_or(4)
+        .min(files.len());
 
     std::thread::scope(|scope| {
-        let chunk_size = files.len().div_ceil(parallelism);
-        let chunks: Vec<&[JsonlFile]> = files.chunks(chunk_size.max(1)).collect();
-
-        for chunk in chunks {
-            let pattern = pattern.clone();
-            let total_matches = &total_matches;
-            let limit_reached = &limit_reached;
-            let session_hits = &session_hits;
-            let limit = opts.limit;
-
-            scope.spawn(move || {
+        for _ in 0..parallelism {
+            scope.spawn(|| {
                 let matcher = RegexMatcherBuilder::new()
-                    .case_insensitive(!case_sensitive)
-                    .word(whole_word)
-                    .build(&pattern)
+                    .case_insensitive(!opts.case_sensitive)
+                    .word(opts.whole_word)
+                    .build(&opts.pattern)
                     .expect("pattern already validated above");
 
-                for file in chunk {
-                    if limit_reached.load(Ordering::Relaxed) {
+                loop {
+                    let index = next_file.fetch_add(1, Ordering::Relaxed);
+                    let Some(file) = newest_first.get(index) else {
                         break;
-                    }
+                    };
 
-                    let mut line_matches: Vec<GrepLineMatch> = Vec::new();
+                    let mut collector = MatchCollector {
+                        matches: Vec::new(),
+                        match_count: 0,
+                        matcher: &matcher,
+                        limit: opts.matches_per_session,
+                    };
 
                     let _ = SearcherBuilder::new()
                         .line_number(true)
                         .build()
-                        .search_path(
-                            &matcher,
-                            &file.path,
-                            MatchCollector {
-                                matches: &mut line_matches,
-                                matcher: &matcher,
-                                limit,
-                                total_matches,
-                                limit_reached,
-                            },
-                        );
+                        .search_path(&matcher, &file.path, &mut collector);
 
-                    if !line_matches.is_empty() {
+                    if collector.match_count > 0 {
                         let hit = GrepSessionHit {
                             session_id: file.session_id.clone(),
                             project: file.project.clone(),
                             project_path: file.project_path.clone(),
                             modified_at: file.modified_at,
-                            matches: line_matches,
+                            match_count: collector.match_count,
+                            matches: collector.matches,
                         };
-                        session_hits.lock().unwrap().push(hit);
+                        session_hits.lock().unwrap().push((index, hit));
                     }
                 }
             });
         }
     });
 
-    let total = total_matches.load(Ordering::Relaxed);
-    let truncated = limit_reached.load(Ordering::Relaxed);
-    let mut results = session_hits.into_inner().unwrap();
-    results.sort_by_key(|row| std::cmp::Reverse(row.modified_at));
+    let mut hits = session_hits.into_inner().unwrap();
+    hits.sort_by_key(|(index, _)| *index);
+    let results: Vec<GrepSessionHit> = hits.into_iter().map(|(_, hit)| hit).collect();
 
     Ok(GrepResponse {
         pattern: opts.pattern.clone(),
-        total_matches: total,
+        total_matches: results.iter().map(|hit| hit.match_count).sum(),
         total_sessions: results.len(),
         elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
-        truncated,
+        truncated: results
+            .iter()
+            .any(|hit| hit.match_count > hit.matches.len()),
         results,
     })
 }
 
-/// Sink implementation that collects grep matches.
+/// Characters of the line kept on each side of a match.
+const CONTEXT_CHARS: usize = 200;
+
+/// Sink implementation that counts every matching line and keeps the first `limit`.
 struct MatchCollector<'a, M: Matcher> {
-    matches: &'a mut Vec<GrepLineMatch>,
+    matches: Vec<GrepLineMatch>,
+    match_count: usize,
     matcher: &'a M,
     limit: usize,
-    total_matches: &'a AtomicUsize,
-    limit_reached: &'a AtomicBool,
 }
 
-impl<'a, M: Matcher> Sink for MatchCollector<'a, M> {
+impl<M: Matcher> Sink for MatchCollector<'_, M> {
     type Error = std::io::Error;
 
     fn matched(&mut self, _searcher: &Searcher, mat: &SinkMatch<'_>) -> Result<bool, Self::Error> {
-        if self.limit_reached.load(Ordering::Relaxed) {
-            return Ok(false);
+        self.match_count += 1;
+        if self.matches.len() >= self.limit {
+            return Ok(true);
         }
 
-        let line_content = String::from_utf8_lossy(mat.bytes());
-        // UTF-8 safe truncation
-        let content = if line_content.len() > 500 {
-            let end = line_content
-                .char_indices()
-                .nth(500)
-                .map(|(i, _)| i)
-                .unwrap_or(line_content.len());
-            format!("{}...", &line_content[..end])
-        } else {
-            line_content.trim_end().to_string()
+        let line = mat.bytes().trim_ascii_end();
+        let (start, end) = match self.matcher.find(line) {
+            Ok(Some(m)) => (m.start(), m.end()),
+            _ => (0, 0),
         };
+        let before = String::from_utf8_lossy(&line[..start]);
+        let matched = String::from_utf8_lossy(&line[start..end]);
+        let after = String::from_utf8_lossy(&line[end..]);
 
-        // Find match positions within the line — convert byte offsets to char
-        // offsets so the frontend (JS String.slice on UTF-16 code units) highlights
-        // correctly for non-ASCII content.
-        let mut match_start = 0;
-        let mut match_end = 0;
-        if let Ok(Some(m)) = self.matcher.find(mat.bytes()) {
-            let byte_start = m.start().min(content.len());
-            let byte_end = m.end().min(content.len());
-            match_start = content[..byte_start].chars().count();
-            match_end = content[..byte_end].chars().count();
-        }
+        let before_from = before
+            .char_indices()
+            .rev()
+            .nth(CONTEXT_CHARS - 1)
+            .map_or(0, |(i, _)| i);
+        let after_to = after
+            .char_indices()
+            .nth(CONTEXT_CHARS)
+            .map_or(after.len(), |(i, _)| i);
+        let before = &before[before_from..];
 
+        // Offsets count characters, not bytes, so non-ASCII content highlights correctly.
+        let match_start = before.chars().count();
         self.matches.push(GrepLineMatch {
             line_number: mat.line_number().unwrap_or(0) as usize,
-            content,
+            content: format!("{before}{matched}{}", &after[..after_to]),
             match_start,
-            match_end,
+            match_end: match_start + matched.chars().count(),
         });
-
-        let prev = self.total_matches.fetch_add(1, Ordering::Relaxed);
-        if prev + 1 >= self.limit {
-            self.limit_reached.store(true, Ordering::Relaxed);
-            return Ok(false);
-        }
 
         Ok(true)
     }
@@ -222,7 +206,7 @@ mod tests {
             pattern: "deploy".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let files = vec![JsonlFile {
@@ -252,7 +236,7 @@ mod tests {
             pattern: "Deploy".to_string(),
             case_sensitive: true,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let files = vec![JsonlFile {
@@ -276,7 +260,7 @@ mod tests {
             pattern: "test".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let result = grep_files(&[], &opts).unwrap();
@@ -291,7 +275,7 @@ mod tests {
             pattern: "[invalid".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let tmp = TempDir::new().unwrap();
@@ -324,7 +308,7 @@ mod tests {
             pattern: "match".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 5,
+            matches_per_session: 5,
         };
 
         let files = vec![JsonlFile {
@@ -337,7 +321,8 @@ mod tests {
 
         let result = grep_files(&files, &opts).unwrap();
         assert!(result.truncated);
-        assert!(result.total_matches <= 6); // May slightly exceed due to concurrent check
+        assert_eq!(result.total_matches, 50);
+        assert_eq!(result.results[0].matches.len(), 5);
     }
 
     #[test]
@@ -350,7 +335,7 @@ mod tests {
             pattern: "deploy".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let files = vec![
@@ -386,7 +371,7 @@ mod tests {
             pattern: "nonexistent_pattern_xyz".to_string(),
             case_sensitive: false,
             whole_word: false,
-            limit: 100,
+            matches_per_session: 100,
         };
 
         let files = vec![JsonlFile {

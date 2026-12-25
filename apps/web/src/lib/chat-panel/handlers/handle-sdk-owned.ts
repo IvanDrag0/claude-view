@@ -218,16 +218,8 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
         ],
       ]
 
-    case 'SET_PERMISSION_MODE': {
-      const meta = metaTransition(store.meta, {
-        type: 'SERVER_MODE_CONFIRMED',
-        mode: event.mode,
-      })
-      return [
-        { ...store, meta },
-        [{ cmd: 'WS_SEND', message: { type: 'set_mode', mode: event.mode } }],
-      ]
-    }
+    case 'SET_PERMISSION_MODE':
+      return [store, [{ cmd: 'WS_SEND', message: { type: 'set_mode', mode: event.mode } }]]
 
     // ── Conn health ──
     case 'WS_CLOSE': {
@@ -313,6 +305,7 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
       return [
         {
           ...store,
+          permissionMode: undefined,
           panel: {
             phase: 'closed',
             sessionId: p.sessionId,
@@ -326,12 +319,12 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
     // ── Meta events ──
     case 'SESSION_INIT': {
       const meta = metaTransition(store.meta, event)
-      return [{ ...store, meta }, []]
+      return [{ ...store, meta, permissionMode: event.permissionMode }, []]
     }
 
     case 'SERVER_MODE_CONFIRMED': {
       const meta = metaTransition(store.meta, event)
-      return [{ ...store, meta }, []]
+      return [{ ...store, meta, permissionMode: event.mode }, []]
     }
 
     case 'SERVER_MODE_REJECTED':
@@ -340,7 +333,7 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
         [
           {
             cmd: 'TOAST',
-            message: event.reason ?? `Mode ${event.mode} rejected`,
+            message: event.reason ?? `Permission mode not changed, still ${event.mode}`,
             variant: 'error',
           },
         ],

@@ -12,6 +12,7 @@
 //!   3. ctx.transcript_to_session (tokio::sync::RwLock — write)
 
 use crate::live::buffer::PendingMutations;
+use crate::live::manager::helpers::unix_now_ms;
 use crate::live::mutation::types::{
     BroadcastAction, LifecycleEvent, MutationResult, SessionMutation,
 };
@@ -191,7 +192,16 @@ impl SessionCoordinator {
                 };
                 for (buffered_mutation, buffered_hook_event) in buffered {
                     if let Some(session) = sessions.get_mut(session_id) {
-                        apply_mutation_to_session(session, &buffered_mutation, now);
+                        if let Some(status) =
+                            apply_mutation_to_session(session, &buffered_mutation, now)
+                        {
+                            session.status = status;
+                            if matches!(buffered_mutation, SessionMutation::Lifecycle(_)) {
+                                session.hook.agent_state_set_at = buffered_hook_event
+                                    .as_ref()
+                                    .map_or_else(unix_now_ms, |event| event.timestamp * 1000);
+                            }
+                        }
                         // Replay buffered hook event with the session's actual group
                         if let Some(mut event) = buffered_hook_event {
                             let actual_group = match session.hook.agent_state.group {
@@ -223,6 +233,9 @@ impl SessionCoordinator {
             // Apply status change if returned
             if let Some(new_status) = status_change {
                 session.status = new_status;
+                if matches!(mutation, SessionMutation::Lifecycle(_)) {
+                    session.hook.agent_state_set_at = unix_now_ms();
+                }
             }
             // Common post-mutation bookkeeping
             let post = common_post_mutation(&mutation, pid, now);

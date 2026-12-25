@@ -6,9 +6,11 @@ import { ErrorBoundary } from '@claude-view/shared/components/ErrorBoundary'
 import { ConversationActionsProvider } from '@claude-view/shared/contexts/conversation-actions-context'
 import type { SessionOwnership } from '@claude-view/shared/types/generated/SessionOwnership'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { ChatInputBar } from '../components/chat/ChatInputBar'
 import { McpPanel } from '../components/chat/McpPanel'
 import { ModelSelector } from '../components/chat/ModelSelector'
+import { BypassConfirmDialog } from '../components/chat/ModeSwitch'
 import { TakeoverConfirmDialog } from '../components/chat/TakeoverConfirmDialog'
 import { WatchingBanner } from '../components/chat/WatchingBanner'
 import { ExpandProvider } from '../contexts/ExpandContext'
@@ -124,17 +126,33 @@ export function ChatSession({
   const { data: richData } = useRichSessionData(sessionId || null)
   const { data: sessionDetail } = useSessionDetail(sessionId || null)
 
-  // Model selection persisted in localStorage (used at session creation)
-  const [selectedModel, setSelectedModel] = useState<string>(() => {
+  const [lastModel] = useState<string>(() => {
     try {
       return localStorage.getItem(MODEL_STORAGE_KEY) ?? DEFAULT_MODEL
     } catch {
       return DEFAULT_MODEL
     }
   })
+  const [pickedModel, setPickedModel] = useState<string>()
+
+  // A resume elsewhere in the app passes the model picked there with the navigation.
+  // Other open panels see the same location, so match it to this session.
+  const location = useLocation()
+  const routeModel =
+    location.pathname === `/chat/${sessionId}`
+      ? (location.state as { model?: string } | null)?.model
+      : undefined
+  useEffect(() => {
+    if (routeModel) setPickedModel(routeModel)
+  }, [routeModel])
+
+  // The user's pick, else the session's own model, else the last one picked anywhere.
+  const { options: modelOptions } = useAvailableModels()
+  const selectedModel =
+    pickedModel ?? resolveSessionModel(sessionDetail?.primaryModel, modelOptions) ?? lastModel
 
   const handleModelChange = useCallback((model: string) => {
-    setSelectedModel(model)
+    setPickedModel(model)
     try {
       localStorage.setItem(MODEL_STORAGE_KEY, model)
     } catch {
@@ -249,7 +267,7 @@ export function ChatSession({
     [dispatch, selectedModel, permMode],
   )
 
-  const handleModeChangePermission = useCallback(
+  const applyMode = useCallback(
     (mode: PermissionMode) => {
       setPermMode(mode)
       try {
@@ -262,16 +280,15 @@ export function ChatSession({
     [dispatch],
   )
 
-  // --- Command palette ---
-  const { options: modelOptions } = useAvailableModels()
-
-  // History session: auto-select the session's primary model if SDK-supported,
-  // otherwise keep the user's default (from localStorage).
-  useEffect(() => {
-    if (!sessionId || !sessionDetail?.primaryModel || modelOptions.length === 0) return
-    const resolved = resolveSessionModel(sessionDetail.primaryModel, modelOptions)
-    if (resolved) setSelectedModel(resolved)
-  }, [sessionId, sessionDetail?.primaryModel, modelOptions])
+  // Every mode control goes through here, so none can enable bypass without asking.
+  const [confirmBypass, setConfirmBypass] = useState(false)
+  const handleModeChangePermission = useCallback(
+    (mode: PermissionMode) => {
+      if (mode === 'bypassPermissions') setConfirmBypass(true)
+      else applyMode(mode)
+    },
+    [applyMode],
+  )
 
   // Takeover dialog state
   const [showTakeover, setShowTakeover] = useState(false)
@@ -286,11 +303,11 @@ export function ChatSession({
       /* localStorage unavailable — fall through to the confirm dialog */
     }
     if (skipConfirm) {
-      dispatch({ type: 'TAKEOVER_CLI' })
+      dispatch({ type: 'TAKEOVER_CLI', model: selectedModel })
     } else {
       setShowTakeover(true)
     }
-  }, [dispatch])
+  }, [dispatch, selectedModel])
 
   return (
     <div className="flex-1 min-w-0 flex flex-col overflow-hidden" data-panel-mode={viewMode}>
@@ -443,7 +460,7 @@ export function ChatSession({
             onSend={handleSend}
             onStop={() => dispatch({ type: 'INTERRUPT' })}
             state={inputBar}
-            mode={permMode}
+            mode={(store.permissionMode as PermissionMode | undefined) ?? permMode}
             onModeChange={handleModeChangePermission}
             contextPercent={contextPercent}
             contextInfo={contextInfo}
@@ -472,17 +489,10 @@ export function ChatSession({
             }
             modelOptions={modelOptions}
             onModelSwitch={(newModel) => {
-              setSelectedModel(newModel)
-              try {
-                localStorage.setItem(MODEL_STORAGE_KEY, newModel)
-              } catch {
-                /* noop */
-              }
+              handleModelChange(newModel)
               channel?.send({ type: 'set_model', model: newModel })
             }}
-            onPaletteModeChange={(newMode) =>
-              dispatch({ type: 'RESUME_WITH_OPTIONS', permissionMode: newMode })
-            }
+            onPaletteModeChange={handleModeChangePermission}
             onCommand={(command) =>
               dispatch({ type: 'SEND_MESSAGE', text: `/${command}`, localId: crypto.randomUUID() })
             }
@@ -497,11 +507,20 @@ export function ChatSession({
         </div>
       </div>
 
+      <BypassConfirmDialog
+        open={confirmBypass}
+        onConfirm={() => {
+          setConfirmBypass(false)
+          applyMode('bypassPermissions')
+        }}
+        onCancel={() => setConfirmBypass(false)}
+      />
+
       <TakeoverConfirmDialog
         open={showTakeover}
         onConfirm={() => {
           setShowTakeover(false)
-          dispatch({ type: 'TAKEOVER_CLI' })
+          dispatch({ type: 'TAKEOVER_CLI', model: selectedModel })
         }}
         onCancel={() => setShowTakeover(false)}
       />

@@ -161,7 +161,11 @@ export function useCommandExecutor(
         fetch(`/api/sidecar/sessions/${encodeURIComponent(cmd.sessionId)}/fork`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ initialMessage: cmd.message, projectPath: cmd.projectPath }),
+          body: JSON.stringify({
+            model: cmd.model,
+            initialMessage: cmd.message,
+            projectPath: cmd.projectPath,
+          }),
         })
           .then(async (r) => {
             const data = await r.json()

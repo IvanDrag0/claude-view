@@ -3,7 +3,7 @@
 // Pricing resolution for foreign-agent sessions (Codex, Gemini CLI, …).
 //
 // Resolution: claude-prefixed ids route through the existing Anthropic
-// table (exact → alias → prefix → family fallback); everything else needs
+// table (exact → alias → same model, other date); everything else needs
 // an EXACT hit in the embedded foreign table (data/foreign-pricing.json).
 // There is deliberately NO fuzzy matching and NO fallback for non-Claude
 // ids — an unknown foreign model stays unpriced and the UI shows nothing
@@ -33,19 +33,14 @@ pub fn load_foreign_pricing() -> &'static HashMap<String, ModelPricing> {
 ///
 /// `anthropic` is the regular Claude table (`state.pricing`) so
 /// claude-named models from foreign agents (Copilot, OpenCode, …) price
-/// identically to native CC sessions, including the family fallback.
+/// identically to native CC sessions.
 pub fn lookup_foreign_pricing(model_id: &str, anthropic: &PricingTable) -> Option<ModelPricing> {
     let id = model_id.trim();
     if id.is_empty() {
         return None;
     }
     if id.to_ascii_lowercase().starts_with("claude") {
-        // Normalize dots→dashes BEFORE the Claude lookup: "claude-opus-4.7"
-        // must resolve as "claude-opus-4-7" ($5). Looking up the dotted form
-        // directly would prefix-match the legacy "claude-opus-4" entry and
-        // charge 3x ($15) — caught by the routing test below.
-        let canonical = id.replace('.', "-");
-        return lookup_pricing(&canonical, anthropic).cloned();
+        return lookup_pricing(id, anthropic).cloned();
     }
     // Non-Claude: exact key first (real OpenAI ids contain dots), then the
     // dashed spelling some agents emit.
@@ -94,8 +89,7 @@ mod tests {
         let dotted = lookup_foreign_pricing("claude-opus-4.7", &anthropic).expect("dots→dashes");
         let direct = anthropic.get("claude-opus-4-7").unwrap();
         assert_eq!(dotted.input_cost_per_token, direct.input_cost_per_token);
-        // Family fallback also applies (future point release).
-        assert!(lookup_foreign_pricing("claude-opus-4-99", &anthropic).is_some());
+        assert!(lookup_foreign_pricing("claude-opus-4-99", &anthropic).is_none());
     }
 
     #[test]

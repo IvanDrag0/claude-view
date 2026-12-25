@@ -110,7 +110,11 @@ export function handleAcquiring(store: ChatPanelStore, event: RawEvent): Transit
     // (the leaf only needs { type: 'SESSION_INIT' }, but meta needs model/capabilities/etc.)
     const storeForExit =
       event.type === 'SESSION_INIT'
-        ? { ...store, meta: metaTransition(store.meta, event as MetaEvent) }
+        ? {
+            ...store,
+            meta: metaTransition(store.meta, event as MetaEvent),
+            permissionMode: event.permissionMode,
+          }
         : store
     return exitAcquiring(storeForExit, p, result)
   }
@@ -168,6 +172,7 @@ function exitAcquiring(
         panel,
         outbox,
         meta: store.meta,
+        permissionMode: store.permissionMode,
         projectPath: store.projectPath,
         lastModel: store.lastModel,
         lastPermissionMode: store.lastPermissionMode,
