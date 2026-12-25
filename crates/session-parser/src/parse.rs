@@ -1,14 +1,13 @@
 //! Stage A — JSONL bytes → typed `SessionDoc`.
 //!
 //! Splits on `\n`, skips blank lines, and deserialises each remaining
-//! line into a `StatsLine`. A single malformed line returns an error
-//! with the 1-based line number; callers that want the v1 "drop-and-
-//! continue" semantics must wrap this and discard the `Err`.
+//! line into a `StatsLine`. Malformed lines are skipped and their count
+//! is logged; input with no valid line returns the first line's error.
 //!
 //! The parser takes a `ParserVersion` argument so future protocol
 //! changes can fan out here without widening the signature.
 
-use claude_view_core::session_stats::StatsLine;
+use claude_view_core::session_stats::{warn_skipped_lines, StatsLine};
 
 use crate::doc::SessionDoc;
 use crate::version::ParserVersion;
@@ -31,10 +30,12 @@ pub enum ParseError {
 /// - Splits on `\n`; empty segments (including a trailing newline) are
 ///   skipped.
 /// - Never panics on arbitrary input — see `tests/properties.rs`.
-/// - Returns `Err(MalformedJson)` on the first unparseable non-empty
-///   line.
+/// - Skips unparseable lines; returns `Err(MalformedJson)` for the first
+///   one when no line is valid.
 pub fn parse_jsonl(bytes: &[u8], _v: ParserVersion) -> Result<SessionDoc, ParseError> {
     let mut lines = Vec::new();
+    let mut skipped = 0;
+    let mut first_error = None;
     for (idx, line_bytes) in bytes.split(|&b| b == b'\n').enumerate() {
         if line_bytes.is_empty() {
             continue;
@@ -42,12 +43,19 @@ pub fn parse_jsonl(bytes: &[u8], _v: ParserVersion) -> Result<SessionDoc, ParseE
         match serde_json::from_slice::<StatsLine>(line_bytes) {
             Ok(line) => lines.push(line),
             Err(e) => {
-                return Err(ParseError::MalformedJson {
+                skipped += 1;
+                first_error.get_or_insert(ParseError::MalformedJson {
                     line: idx + 1,
                     source: e,
                 });
             }
         }
+    }
+    if let Some(e) = first_error {
+        if lines.is_empty() {
+            return Err(e);
+        }
+        warn_skipped_lines(skipped);
     }
     Ok(SessionDoc { lines })
 }
