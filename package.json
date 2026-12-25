@@ -67,7 +67,7 @@
     "release:push": "git push && git push --tags",
     "postinstall": "cd infra/share-worker && bun install --frozen-lockfile",
     "prepare": "node scripts/install-hooks.mjs",
-    "check:arch": "node tools/harness/bin/tom-harness.mts lint",
+    "check:arch": "node tools/check-arch.mts",
     "check:fast": "node tools/check-fast.mts",
     "check:privacy": "node tools/harness/bin/tom-harness.mts privacy",
     "perf:stats": "node tools/harness/bin/tom-harness.mts perf",

@@ -10,7 +10,6 @@ feature-depth = 1
 
 # Advisory database checks — deny known vulnerabilities
 [advisories]
-git-fetch-with-cli = true
 ignore = [
     # Transitive deps — unmaintained but no security issue
     { id = "RUSTSEC-2024-0384", reason = "Unmaintained informational advisory for instant via Tantivy 0.22 / measure_time 0.8; a Tantivy major upgrade requires search index compatibility qualification" },
