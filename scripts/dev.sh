@@ -28,6 +28,11 @@ if [[ "${CLAUDE_VIEW_ISOLATED:-}" == "1" ]]; then
   exec bun tools/dev-harness.mts "$@"
 fi
 
+if ! cargo watch --version >/dev/null 2>&1; then
+  echo "cargo-watch is not installed. Run: cargo install --locked cargo-watch" >&2
+  exit 1
+fi
+
 # 1. Clean pre-flight: ports + orphan processes.
 echo "⟳ cleaning up old dev processes..."
 bash scripts/dev-cleanup.sh --quiet
@@ -70,7 +75,7 @@ export CLAUDE_VIEW_SIDECAR_EXTERNAL=1
 # Per-process notes:
 #   rust:    cargo watch recompiles on any crates/ change. Rebuild is slow
 #            (~8s first boot, ~3s incremental via cq). Output is verbose.
-#            The watched command goes through ./scripts/cq so all worktrees
+#            The watched command goes through scripts/cq so all worktrees
 #            share one target dir and one queued cargo lane.
 #   web:     vite is fast (~200ms ready). Proxies to :47892 and :3001.
 #            First 8s will show ECONNREFUSED for /api/* until rust binds.
@@ -85,6 +90,6 @@ exec bunx concurrently \
   --prefix-colors "red,cyan,yellow" \
   --prefix "[{name}]" \
   --timestamp-format "HH:mm:ss" \
-  "cargo watch -w crates -s './scripts/cq run -p claude-view-server'" \
-  "bun --filter='@claude-view/web' run dev" \
+  'cargo watch -w crates -s "node tools/bash.mts scripts/cq run -p claude-view-server"' \
+  "bun --filter=@claude-view/web run dev" \
   "cd sidecar && bun run dev"

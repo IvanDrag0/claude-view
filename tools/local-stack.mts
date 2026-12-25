@@ -9,6 +9,7 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 export const webDir = join(root, 'apps/web')
 const sidecarDir = join(root, 'sidecar')
 const host = '127.0.0.1'
+const serverName = process.platform === 'win32' ? 'claude-view.exe' : 'claude-view'
 type Service = 'rust' | 'sidecar' | 'web'
 
 type StackOptions = {
@@ -61,11 +62,11 @@ function allocatePorts(names: Service[], requested: StackOptions['ports']) {
 }
 
 export async function buildRust(processes: LocalProcesses, logDir: string, buildDir: string) {
-  const binary = join(buildDir, 'claude-view')
+  const binary = join(buildDir, serverName)
   await runLogged(
     processes,
-    './scripts/cq',
-    ['build', '-p', 'claude-view-server'],
+    'node',
+    ['tools/bash.mts', 'scripts/cq', 'build', '-p', 'claude-view-server'],
     root,
     { ...isolatedEnv(), CLAUDE_VIEW_CQ_SERVER_SNAPSHOT: binary },
     join(logDir, 'build-rust.log'),
@@ -114,7 +115,7 @@ export async function withStack<T>(
     try {
       await processes.stop()
     } finally {
-      await rm(join(scratch, 'claude-view'), { force: true })
+      await rm(join(scratch, serverName), { force: true })
       if (!opts.keepData) await rm(join(scratch, 'data'), { recursive: true, force: true })
       if (!opts.keepLogs) await rm(join(scratch, 'logs'), { recursive: true, force: true })
       if ((!opts.keepData || opts.dataDir) && (!opts.keepLogs || opts.logDir)) {

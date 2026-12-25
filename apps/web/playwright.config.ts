@@ -33,8 +33,7 @@ export default defineConfig({
   webServer: external
     ? undefined
     : {
-        command:
-          'exec bun tools/dev-harness.mts --json --rust-port "$CLAUDE_VIEW_PORT" --sidecar-port "$SIDECAR_PORT" --web-port "$VITE_PORT"',
+        command: `${process.platform === 'win32' ? '' : 'exec '}bun tools/dev-harness.mts --json --rust-port "${rustPort}" --sidecar-port "${sidecarPort}" --web-port "${webPort}"`,
         cwd: repoRoot,
         env: {
           CLAUDE_VIEW_SKIP_HOOKS: '1',
