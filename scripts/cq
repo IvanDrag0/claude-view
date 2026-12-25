@@ -41,7 +41,7 @@ fi
 CARGO="${CARGO:-$(command -v cargo)}"
 COMMON_GIT_DIR="$(git -C "$ROOT_DIR" rev-parse --git-common-dir)"
 case "$COMMON_GIT_DIR" in
-  /*) ;;
+  /* | [A-Za-z]:*) ;; # the second form is Windows
   *) COMMON_GIT_DIR="$ROOT_DIR/$COMMON_GIT_DIR" ;;
 esac
 COMMON_ROOT="$(cd "$COMMON_GIT_DIR/.." && pwd)"

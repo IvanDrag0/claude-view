@@ -16,3 +16,5 @@ mod tests;
 
 pub use error::SidecarError;
 pub use manager::SidecarManager;
+#[cfg(windows)]
+pub use process::windows_port;

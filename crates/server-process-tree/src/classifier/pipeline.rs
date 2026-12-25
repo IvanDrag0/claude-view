@@ -5,7 +5,10 @@ use super::super::types::{
     ClassifiedProcess, EcosystemTag, ProcessCategory, ProcessTreeSnapshot, ProcessTreeTotals,
     RawProcessInfo,
 };
-use super::rules::{is_anthropic_claude, is_claude_view_binary, is_node_running_claude};
+use super::rules::{
+    is_anthropic_claude, is_claude_view_binary, is_node_running_claude, is_windows_desktop_app,
+    match_command, match_name,
+};
 
 // =============================================================================
 // Pass 2 + 3: Classify and aggregate
@@ -21,12 +24,12 @@ pub fn classify_process_list(processes: &[RawProcessInfo], own_pid: u32) -> Proc
     // ORDERING IS CRITICAL: rules 1-3 are specific path matches that must fire
     // before rule 4 (broad name == "claude" check).
     for proc in processes {
-        let cmd = &proc.command;
-        let name = &proc.name;
+        // Match on Unix-style text; the reported name and command stay as they are.
+        let (name, cmd) = (&match_name(&proc.name), &match_command(&proc.command));
 
         let tag = if cmd.contains(".vscode/extensions/anthropic.claude-code") {
             Some(EcosystemTag::Ide)
-        } else if cmd.contains("Claude.app/Contents") {
+        } else if cmd.contains("Claude.app/Contents") || is_windows_desktop_app(cmd) {
             Some(EcosystemTag::Desktop)
         } else if proc.pid == own_pid || is_claude_view_binary(name, cmd) {
             Some(EcosystemTag::Self_)
@@ -98,7 +101,8 @@ pub fn classify_process_list(processes: &[RawProcessInfo], own_pid: u32) -> Proc
                     );
                     let (desc_count, desc_cpu, desc_mem) = aggregate_descendants(&descendants);
 
-                    let child_tag = if raw.command.contains("sidecar/dist/index.js") {
+                    let child_tag = if match_command(&raw.command).contains("sidecar/dist/index.js")
+                    {
                         Some(EcosystemTag::Sidecar)
                     } else {
                         None

@@ -95,7 +95,7 @@ export function ActivityPage() {
               onClick={() => setSelectedProject(null)}
               className="bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded cursor-pointer hover:bg-blue-200 dark:hover:bg-blue-900/60"
             >
-              {selectedProject.split('/').pop()} <X className="w-3 h-3 inline ml-1" />
+              {selectedProject.split(/[\\/]/).pop()} <X className="w-3 h-3 inline ml-1" />
             </button>
           )}
         </div>

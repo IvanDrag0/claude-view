@@ -47,10 +47,13 @@ pub async fn resolve_git_root(cwd: &str) -> Option<String> {
     }
 
     let common_dir = std::str::from_utf8(&out.stdout).ok()?.trim();
-    std::path::Path::new(common_dir)
-        .parent()?
-        .to_str()
-        .map(|s| s.to_string())
+    let root = std::path::Path::new(common_dir).parent()?.to_str()?;
+    // Git prints `D:/repo` on Windows; session paths there use backslashes.
+    Some(if cfg!(windows) {
+        root.replace('/', "\\")
+    } else {
+        root.to_string()
+    })
 }
 
 /// Pure FS walk — no subprocess, no env dependency. Returns true iff `path`
@@ -77,8 +80,10 @@ fn has_git_ancestor(path: &str) -> bool {
 ///
 /// This is a pure string operation — no disk access, no git commands.
 pub fn infer_git_root_from_worktree_path(cwd: &str) -> Option<String> {
+    // Same length as `cwd`, so an index into one is valid in the other.
+    let searchable = super::to_slash(std::path::Path::new(cwd));
     for marker in &["/.worktrees/", "/.claude/worktrees/"] {
-        if let Some(idx) = cwd.find(marker) {
+        if let Some(idx) = searchable.find(marker) {
             let candidate = &cwd[..idx];
             if candidate.is_empty() {
                 continue;

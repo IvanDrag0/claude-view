@@ -118,7 +118,7 @@ function getToolPreview(execution: ToolExecution): string {
     case 'Edit':
       return (
         String(toolInput.file_path ?? toolInput.filePath ?? '')
-          .split('/')
+          .split(/[\\/]/)
           .pop() ?? ''
       )
     case 'Bash':

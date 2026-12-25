@@ -479,7 +479,7 @@ git push origin main --tags    # 觸發 CI → 建構 → 自動發佈到 npm
 | macOS (Apple Silicon) | 已提供 |
 | macOS (Intel) | 已提供 |
 | Linux (x64) | 規劃中 |
-| Windows (x64) | 規劃中 |
+| Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
 

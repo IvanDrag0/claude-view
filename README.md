@@ -606,7 +606,12 @@ git push origin main --tags    # triggers CI → builds → auto-publishes to np
 | macOS (Apple Silicon) | Available |
 | macOS (Intel) | Available |
 | Linux (x64) | Planned |
-| Windows (x64) | Planned |
+| Windows (x64) | Build from source (below) |
+
+**Windows:** install [Git for Windows](https://git-scm.com/downloads/win), Node, Bun and Rust with the Visual Studio
+C++ build tools, then run `bun run start:windows` in the repository. It builds everything, then starts the server at
+<http://localhost:47892>. Add `-NoBuild` to start the last build. Stop it with Ctrl+C, so it can remove its hooks. The
+browser terminal needs `tmux` and the `bun dev` hot-reload stack needs `lsof`, so neither works on Windows.
 
 ---
 

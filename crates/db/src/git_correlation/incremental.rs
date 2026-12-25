@@ -37,7 +37,7 @@ pub(super) struct RepoLocation {
 }
 
 pub(super) fn discover(path: &Path) -> Option<RepoLocation> {
-    let path = std::fs::canonicalize(path).ok()?;
+    let path = dunce::canonicalize(path).ok()?;
     if !path.is_dir() {
         return None;
     }
@@ -46,7 +46,7 @@ pub(super) fn discover(path: &Path) -> Option<RepoLocation> {
         if marker.is_dir() {
             return Some(RepoLocation {
                 root: root.to_owned(),
-                git_dir: std::fs::canonicalize(marker).ok()?,
+                git_dir: dunce::canonicalize(marker).ok()?,
             });
         }
         if marker.is_file() {
@@ -54,7 +54,7 @@ pub(super) fn discover(path: &Path) -> Option<RepoLocation> {
             let dir = content.trim().strip_prefix("gitdir: ")?;
             return Some(RepoLocation {
                 root: root.to_owned(),
-                git_dir: std::fs::canonicalize(root.join(dir)).ok()?,
+                git_dir: dunce::canonicalize(root.join(dir)).ok()?,
             });
         }
         // Bare repositories have no .git marker.
@@ -94,7 +94,7 @@ fn read_optional(path: &Path) -> io::Result<Vec<u8>> {
 pub(super) fn fingerprint(repo: &RepoLocation) -> Option<Vec<u8>> {
     let common_file = read_optional(&repo.git_dir.join("commondir")).ok()?;
     let common = if common_file.first() == Some(&1) {
-        std::fs::canonicalize(
+        dunce::canonicalize(
             repo.git_dir
                 .join(std::str::from_utf8(&common_file[1..]).ok()?.trim()),
         )

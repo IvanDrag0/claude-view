@@ -25,14 +25,14 @@ const GENERIC_RUNTIMES = new Set([
 
 /** Extract a short label from command line for generic process names. */
 function processLabel(name: string, command: string): string {
-  if (!command || !GENERIC_RUNTIMES.has(name)) return name
+  if (!command || !GENERIC_RUNTIMES.has(name.replace(/\.exe$/i, ''))) return name
 
   const parts = command.split(/\s+/)
   // Skip executable path, find first non-flag argument
   for (let i = 1; i < parts.length; i++) {
     const part = parts[i]
     if (!part.startsWith('-')) {
-      const basename = part.split('/').pop() ?? part
+      const basename = part.split(/[\\/]/).pop() ?? part
       if (basename && basename !== name) {
         return `${name} · ${basename}`
       }

@@ -59,7 +59,7 @@ function dateKey(unixSeconds: number): string {
 
 /** Get project display name from path */
 export function projectDisplayName(projectPath: string): string {
-  const parts = projectPath.split('/')
+  const parts = projectPath.split(/[\\/]/)
   return parts[parts.length - 1] || projectPath
 }
 

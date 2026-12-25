@@ -455,9 +455,7 @@ async fn full_rebuild_with_roots(
     let started = std::time::Instant::now();
     let mut report = RebuildReport::default();
 
-    let canonical = projects_dir
-        .canonicalize()
-        .unwrap_or_else(|_| projects_dir.clone());
+    let canonical = dunce::canonicalize(&projects_dir).unwrap_or_else(|_| projects_dir.clone());
 
     if !canonical.exists() {
         tracing::warn!(

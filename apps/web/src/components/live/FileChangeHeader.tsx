@@ -68,7 +68,7 @@ export function FileChangeHeader({ file, sessionId, projectPath }: FileChangeHea
   const FileIcon = getFileIcon(file.filePath)
 
   // Split path into directory + filename for visual hierarchy
-  const parts = file.filePath.split('/')
+  const parts = file.filePath.split(/[\\/]/)
   const basename = parts[parts.length - 1] || file.filePath
   const directory = parts.length > 1 ? `${parts.slice(0, -1).join('/')}/` : ''
 

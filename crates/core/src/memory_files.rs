@@ -186,7 +186,7 @@ fn read_memory_dir(
 
         let relative_path = path
             .strip_prefix(claude_dir)
-            .map(|p| p.to_string_lossy().to_string())
+            .map(crate::discovery::to_slash)
             .unwrap_or_else(|_| fname.to_string());
 
         let name = frontmatter
@@ -280,10 +280,15 @@ pub fn project_dir_to_display_name(encoded: &str) -> String {
 /// Returns the real path if found.
 fn probe_encoded_path(encoded: &str) -> Option<std::path::PathBuf> {
     // The encoded name starts with `-` representing root `/`
-    let trimmed = encoded.trim_start_matches('-');
+    let (mut path, trimmed) = match encoded.split_once("--") {
+        // `D--Git-app` is `D:\Git\app`: the drive replaces the root `/`.
+        Some((drive, rest)) if cfg!(windows) && drive.len() == 1 => {
+            (PathBuf::from(format!("{drive}:\\")), rest)
+        }
+        _ => (PathBuf::from("/"), encoded.trim_start_matches('-')),
+    };
     // Split into characters and try to reconstruct by testing if each `-` is `/`
     let chars: Vec<char> = trimmed.chars().collect();
-    let mut path = std::path::PathBuf::from("/");
     let mut segment = String::new();
 
     let mut i = 0;
@@ -535,7 +540,7 @@ This is the body content.
         let nested = tmp.path().join("dev").join("@acme").join("my-project");
         fs::create_dir_all(&nested).unwrap();
         // Encode the path the way Claude Code does: / → -
-        let encoded = nested.to_str().unwrap().replace('/', "-");
+        let encoded = nested.to_str().unwrap().replace(['/', '\\', ':'], "-");
         let result = project_dir_to_display_name(&encoded);
         assert_eq!(result, "my-project");
 

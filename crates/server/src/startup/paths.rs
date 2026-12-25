@@ -25,7 +25,7 @@ pub fn get_static_dir() -> Option<PathBuf> {
     }
 
     if let Ok(exe) = std::env::current_exe()
-        && let Ok(canonical) = exe.canonicalize()
+        && let Ok(canonical) = dunce::canonicalize(exe)
         && let Some(exe_dir) = canonical.parent()
     {
         let bin_dist = exe_dir.join("dist");

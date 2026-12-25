@@ -482,7 +482,7 @@ git push origin main --tags    # CI 트리거 → 빌드 → npm에 자동 게�
 | macOS (Apple Silicon) | 지원 |
 | macOS (Intel) | 지원 |
 | Linux (x64) | 계획 중 |
-| Windows (x64) | 계획 중 |
+| Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
 

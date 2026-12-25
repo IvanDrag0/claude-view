@@ -236,6 +236,8 @@ impl SidecarManager {
 
             // Graceful shutdown timed out — force kill.
             tracing::warn!(pid, "Sidecar did not exit within 3s, sending SIGKILL");
+            #[cfg(windows)]
+            super::process::windows_port::kill_tree(&pid.to_string());
             let _ = child.kill();
             let _ = child.wait();
         }

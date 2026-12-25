@@ -94,6 +94,7 @@ walkdir = "2"
 flate2 = "1"
 zstd = "0.13"
 sysinfo = "0.33"
+dunce = "1"
 similar = "2"
 ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl", "no-serde-warnings"] }
 uuid = { version = "1", features = ["v4"] }

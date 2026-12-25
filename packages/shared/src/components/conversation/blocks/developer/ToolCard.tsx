@@ -33,7 +33,7 @@ function StatusDot({ status }: { status: ToolExecution['status'] }) {
 function extractLabel(toolName: string, toolInput: Record<string, unknown>): string | null {
   const fp = toolInput.file_path as string | undefined
   if (fp) {
-    const parts = fp.split('/')
+    const parts = fp.split(/[\\/]/)
     return parts.length > 2 ? `.../${parts.slice(-2).join('/')}` : fp
   }
   if (toolName === 'Bash') {

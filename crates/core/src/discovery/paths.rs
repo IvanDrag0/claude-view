@@ -23,6 +23,32 @@ pub fn claude_projects_dir() -> Result<PathBuf, DiscoveryError> {
         .ok_or(DiscoveryError::HomeDirNotFound)
 }
 
+/// Separators a path string may use on this platform.
+const PATH_SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
+/// Last component of a path held as text, ignoring trailing separators.
+/// Returns the input unchanged when it has no other component.
+pub fn last_path_component(path: &str) -> &str {
+    match path
+        .trim_end_matches(PATH_SEPARATORS)
+        .rsplit(PATH_SEPARATORS)
+        .next()
+    {
+        Some(name) if !name.is_empty() => name,
+        _ => path,
+    }
+}
+
+/// Render a relative path with `/` on every platform, for display and API ids.
+pub fn to_slash(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
 /// Derive a human-friendly display name from a resolved filesystem path.
 ///
 /// Strategy:
@@ -65,7 +91,7 @@ pub(crate) fn derive_display_name(resolved_path: &str) -> String {
 
         // path is deeper than git root — include relative suffix
         if let Ok(relative) = path.strip_prefix(git_root) {
-            return format!("{}/{}", git_root_name, relative.display());
+            return format!("{}/{}", git_root_name, to_slash(relative));
         }
 
         return git_root_name;
@@ -125,6 +151,22 @@ mod tests {
     // ============================================================================
     // claude_projects_dir Tests
     // ============================================================================
+
+    #[test]
+    fn last_path_component_of_text_paths() {
+        assert_eq!(last_path_component("/Users/dev/app"), "app");
+        assert_eq!(last_path_component("/Users/dev/app/"), "app");
+        assert_eq!(last_path_component("app"), "app");
+        assert_eq!(last_path_component(""), "");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_split_on_both_separators() {
+        assert_eq!(last_path_component(r"D:\Git\app"), "app");
+        assert_eq!(last_path_component("D:/Git/app"), "app");
+        assert_eq!(to_slash(Path::new(r"src\live\mod.rs")), "src/live/mod.rs");
+    }
 
     #[test]
     fn test_claude_projects_dir() {

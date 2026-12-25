@@ -17,13 +17,13 @@ export interface FilesTouchedPanelProps {
 
 /** Get just the filename from a path */
 function getFileName(path: string): string {
-  const parts = path.split('/')
+  const parts = path.split(/[\\/]/)
   return parts[parts.length - 1] || path
 }
 
 /** Get parent directory path for display */
 function getParentDir(path: string): string {
-  const parts = path.split('/')
+  const parts = path.split(/[\\/]/)
   if (parts.length <= 1) return ''
   return parts.slice(0, -1).join('/')
 }

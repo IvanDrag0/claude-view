@@ -12,11 +12,16 @@ pub fn resolve_file_path(
     cwd: Option<&str>,
     project_dir: Option<&str>,
 ) -> Option<VerifiedFile> {
-    let absolute = if raw_path.starts_with('/') {
+    let absolute = if raw_path.starts_with('/') || Path::new(raw_path).is_absolute() {
         raw_path.to_string()
     } else {
         let cwd = cwd?;
         format!("{}/{}", cwd.trim_end_matches('/'), raw_path)
+    };
+    let absolute = if cfg!(windows) {
+        absolute.replace('/', "\\")
+    } else {
+        absolute
     };
 
     if !Path::new(&absolute).exists() {
@@ -24,9 +29,10 @@ pub fn resolve_file_path(
     }
 
     let display_name = if let Some(proj) = project_dir {
-        let prefix = format!("{}/", proj.trim_end_matches('/'));
-        if absolute.starts_with(&prefix) {
-            absolute[prefix.len()..].to_string()
+        if let Ok(relative) = Path::new(&absolute).strip_prefix(proj)
+            && !relative.as_os_str().is_empty()
+        {
+            claude_view_core::discovery::to_slash(relative)
         } else {
             Path::new(&absolute)
                 .file_name()

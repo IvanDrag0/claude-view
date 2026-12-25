@@ -753,6 +753,7 @@ dependencies = [
  "claude-view-stats-rollup",
  "claude-view-types",
  "dirs",
+ "dunce",
  "flate2",
  "jiff",
  "memchr",
@@ -911,6 +912,7 @@ dependencies = [
  "crc32fast",
  "dirs",
  "dryoc",
+ "dunce",
  "ed25519-dalek",
  "flate2",
  "futures-util",
@@ -1040,9 +1042,11 @@ dependencies = [
 name = "claude-view-server-sidecar"
 version = "0.46.5"
 dependencies = [
+ "dunce",
  "libc",
  "reqwest",
  "serde_json",
+ "sysinfo",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

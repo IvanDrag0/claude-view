@@ -432,7 +432,7 @@ export function XmlCard({ content, type }: XmlCardProps) {
     const parsed = parseToolCall(content)
     summary = `${parsed.whatHappened || 'Action'}`
     if (parsed.parameters) {
-      const filename = parsed.parameters.split('/').pop() || parsed.parameters
+      const filename = parsed.parameters.split(/[\\/]/).pop() || parsed.parameters
       summary += ` \u00b7 ${filename}`
     }
 

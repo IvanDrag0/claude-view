@@ -47,6 +47,7 @@ swagger = ["dep:utoipa-swagger-ui"]
 
 [dependencies]
 claude-view-core = { workspace = true }
+dunce = { workspace = true }
 claude-view-observability = { path = "../observability" }
 claude-view-providers = { workspace = true }
 claude-view-types = { workspace = true }

@@ -122,6 +122,11 @@ fn find_sidecar_pid(sys: &System) -> Option<u32> {
             .map(|s| s.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ");
+        let cmd = if cfg!(windows) {
+            cmd.replace('\\', "/")
+        } else {
+            cmd
+        };
         let is_sidecar = cmd.contains("sidecar/dist/index.js")
             || (cmd.contains("sidecar/node_modules/tsx") && cmd.contains("index.ts"));
         if is_sidecar {

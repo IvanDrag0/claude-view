@@ -467,7 +467,7 @@ export function HistoryView() {
             <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg text-xs">
               <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
               <span className="text-blue-700 dark:text-blue-300 font-medium truncate">
-                {sidebarProject.split('/').pop()}
+                {sidebarProject.split(/[\\/]/).pop()}
               </span>
               {sidebarBranch && (
                 <>

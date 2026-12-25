@@ -21,9 +21,7 @@ pub(crate) fn start_file_watcher(
     // works on macOS where symlinks like /var -> /private/var cause mismatches
     // (e.g. NamedTempFile returns /var/folders/... but FSEvents reports
     // /private/var/folders/...).
-    let canonical_path = file_path
-        .canonicalize()
-        .unwrap_or_else(|_| file_path.to_path_buf());
+    let canonical_path = dunce::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
     let target_for_closure = canonical_path.clone();
 
     let mut watcher =

@@ -17,11 +17,36 @@ pub fn get_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+/// Try to reclaim a port from a stale claude-view process.
+///
+/// Returns true if the port was freed (stale process killed).
+/// Returns false if the port is held by a non-claude-view process.
+#[cfg(windows)]
+pub fn try_reclaim_port(port: u16) -> bool {
+    use claude_view_server_sidecar::windows_port;
+
+    let mut killed_any = false;
+    for pid in windows_port::listeners(port) {
+        if pid == std::process::id().to_string() {
+            continue;
+        }
+        if windows_port::program_name(&pid).contains("claude-view") {
+            eprintln!("  killing stale claude-view (PID {pid}) on port {port}");
+            windows_port::kill_tree(&pid);
+            killed_any = true;
+        } else {
+            eprintln!("  port {port} held by another app (PID {pid}), skipping");
+        }
+    }
+    killed_any
+}
+
 /// Check if a process holding a port is a stale claude-view instance.
 ///
 /// Returns true if the process name contains "claude-view" or
 /// "claude_view". If we can't determine the process name, returns false
 /// (don't kill unknowns).
+#[cfg(not(windows))]
 fn is_claude_view_process(pid: &str) -> bool {
     let output = std::process::Command::new("ps")
         .args(["-p", pid, "-o", "comm="])
@@ -40,6 +65,7 @@ fn is_claude_view_process(pid: &str) -> bool {
 ///
 /// Returns true if the port was freed (stale process killed).
 /// Returns false if the port is held by a non-claude-view process.
+#[cfg(not(windows))]
 pub fn try_reclaim_port(port: u16) -> bool {
     let output = std::process::Command::new("lsof")
         .args(["-ti", &format!(":{port}")])

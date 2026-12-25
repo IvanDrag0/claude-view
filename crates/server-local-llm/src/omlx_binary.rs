@@ -2,7 +2,7 @@ use std::process::Command;
 
 /// Check if `omlx` is available on PATH (for UX guidance, not for spawning).
 pub fn is_installed() -> bool {
-    Command::new("which")
+    Command::new(if cfg!(windows) { "where.exe" } else { "which" })
         .arg("omlx")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

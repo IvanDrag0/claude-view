@@ -23,7 +23,7 @@ interface Props {
 }
 
 function projectNameFromCwd(cwd: string): string {
-  const parts = cwd.split('/')
+  const parts = cwd.split(/[\\/]/)
   return parts[parts.length - 1] || cwd
 }
 

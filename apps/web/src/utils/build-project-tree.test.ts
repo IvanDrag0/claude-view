@@ -21,6 +21,18 @@ function makeProject(
   }
 }
 
+describe('Windows paths', () => {
+  it('nests projects by folder, as it does for Unix paths', () => {
+    const shape = (paths: string[]) =>
+      buildProjectTree(paths.map((path, i) => makeProject(`p${i}`, `p${i}`, path, 1))).map(
+        ({ type, displayName, depth }) => ({ type, displayName, depth }),
+      )
+    expect(shape(['D:\\Git\\org\\a', 'D:\\Git\\org\\b', 'D:\\Git\\c'])).toEqual(
+      shape(['/D:/Git/org/a', '/D:/Git/org/b', '/D:/Git/c']),
+    )
+  })
+})
+
 describe('buildFlatList', () => {
   it('returns empty array for no projects', () => {
     expect(buildFlatList([])).toEqual([])

@@ -122,7 +122,7 @@ pub async fn extract_session_metadata(file_path: &Path) -> ExtractedMetadata {
                     if let Some(path) = cap.get(1) {
                         // Extract just the filename from the path
                         let path_str = path.as_str();
-                        let filename = path_str.rsplit('/').next().unwrap_or(path_str).to_string();
+                        let filename = super::paths::last_path_component(path_str).to_string();
                         if !filename.is_empty() && !metadata.files_touched.contains(&filename) {
                             metadata.files_touched.push(filename);
                         }

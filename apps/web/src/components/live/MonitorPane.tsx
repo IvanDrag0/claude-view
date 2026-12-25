@@ -15,7 +15,7 @@ import { type LiveSession, sessionTotalCost } from './use-live-sessions'
 function projectName(session: LiveSession): string {
   if (session.projectDisplayName) return session.projectDisplayName
   if (session.projectPath) {
-    const segments = session.projectPath.split('/')
+    const segments = session.projectPath.split(/[\\/]/)
     return segments[segments.length - 1] || session.project
   }
   return session.project

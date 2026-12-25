@@ -50,6 +50,10 @@ pub fn resolve_project_path_with_cwd(encoded_name: &str, cwd: Option<&str>) -> R
 ///   /Users/dev/simple-project     → -Users-dev-simple-project
 ///   /Users/dev/@org.co/app        → -Users-dev--org-co-app
 pub fn encode_project_name(cwd: &str) -> String {
+    if cfg!(windows) {
+        // `D:\Git\my-app` → `D--Git-my-app`: the drive colon and backslashes too.
+        return cwd.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    }
     cwd.replace(['/', '@', '.'], "-")
 }
 
@@ -154,6 +158,12 @@ mod tests {
             encode_project_name("/Users/dev/@org.co/app"),
             "-Users-dev--org-co-app"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_encode_project_name_windows() {
+        assert_eq!(encode_project_name(r"D:\Git\my_app"), "D--Git-my-app");
     }
 
     #[test]

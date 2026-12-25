@@ -128,12 +128,8 @@ pub async fn list_prompts(
                 .prompts
                 .into_iter()
                 .map(|h| {
-                    let project_display = h
-                        .project
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(&h.project)
-                        .to_string();
+                    let project_display =
+                        claude_view_core::discovery::last_path_component(&h.project).to_string();
                     let branch = if h.branch.is_empty() {
                         None
                     } else {

@@ -184,7 +184,7 @@ pub(crate) fn strip_noise_tags(content: &str) -> (String, Option<String>) {
             caps.get(1).map(|p| {
                 let path = p.as_str();
                 // Extract last path component (filename)
-                path.rsplit('/').next().unwrap_or(path).to_string()
+                crate::discovery::last_path_component(path).to_string()
             })
         })
     });

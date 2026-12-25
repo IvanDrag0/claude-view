@@ -81,10 +81,10 @@ pub fn start_watcher(
 
     // Clone the roots for use in the closure (must be moved). Canonicalized so
     // the depth-2 `strip_prefix` filter compares like with like, matching the
-    // indexer_v2 watcher.
+    // indexer_v2 watcher (including `dunce`, for Windows `\\?\` prefixes).
     let roots_for_filter: Vec<PathBuf> = projects_dirs
         .iter()
-        .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.clone()))
+        .map(|dir| dunce::canonicalize(dir).unwrap_or_else(|_| dir.clone()))
         .collect();
 
     // Create the watcher with a callback that filters and forwards events

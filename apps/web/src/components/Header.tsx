@@ -186,7 +186,7 @@ export function Header({
       // Legacy project routes (still supported via router redirects)
       const projectName = decodeURIComponent(params.projectId || '')
       crumbs.push({
-        label: projectName.split('/').pop() || 'Project',
+        label: projectName.split(/[\\/]/).pop() || 'Project',
         path: `/?project=${encodeURIComponent(projectName)}`,
       })
     }

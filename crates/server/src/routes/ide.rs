@@ -126,6 +126,25 @@ static KNOWN_IDES: &[IdeDefinition] = &[
 // Detection
 // ---------------------------------------------------------------------------
 
+/// The command to run out of `which` / `where.exe` output.
+///
+/// `where.exe` lists every match, including shell scripts Windows cannot
+/// launch (`code` beside `code.cmd`), so take the first program or batch file.
+fn launchable_path(output: &str) -> String {
+    if !cfg!(windows) {
+        return output.trim().to_string();
+    }
+    output
+        .lines()
+        .map(str::trim)
+        .find(|line| {
+            let line = line.to_ascii_lowercase();
+            line.ends_with(".exe") || line.ends_with(".cmd") || line.ends_with(".bat")
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// Detect installed IDEs by running `which` for each known command.
 ///
 /// Returns a list of `(IdeInfo, resolved_command_path)` pairs.
@@ -133,10 +152,11 @@ pub fn detect_installed_ides() -> Vec<(IdeInfo, String)> {
     let mut found = Vec::new();
     for def in KNOWN_IDES {
         for cmd in def.commands {
-            if let Ok(output) = std::process::Command::new("which").arg(cmd).output()
+            let finder = if cfg!(windows) { "where.exe" } else { "which" };
+            if let Ok(output) = std::process::Command::new(finder).arg(cmd).output()
                 && output.status.success()
             {
-                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                let path = launchable_path(&String::from_utf8_lossy(&output.stdout));
                 if !path.is_empty() {
                     found.push((
                         IdeInfo {
@@ -224,11 +244,9 @@ pub async fn post_open(
         }
         let joined = project.join(rel_path);
         // Canonicalize to resolve any symlinks and verify the path stays within the project.
-        let canon = joined
-            .canonicalize()
+        let canon = dunce::canonicalize(joined)
             .map_err(|_| ApiError::BadRequest("filePath does not exist".to_string()))?;
-        let canon_project = project
-            .canonicalize()
+        let canon_project = dunce::canonicalize(project)
             .map_err(|_| ApiError::BadRequest("projectPath cannot be resolved".to_string()))?;
         if !canon.starts_with(&canon_project) {
             return Err(ApiError::BadRequest(
@@ -301,6 +319,14 @@ mod tests {
     };
     use claude_view_db::Database;
     use tower::ServiceExt;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_editor_lookup_skips_shell_scripts() {
+        let output = "C:\\VS Code\\bin\\code\r\nC:\\VS Code\\bin\\code.cmd\r\n";
+        assert_eq!(launchable_path(output), "C:\\VS Code\\bin\\code.cmd");
+        assert_eq!(launchable_path("C:\\VS Code\\bin\\code\r\n"), "");
+    }
 
     /// Build a test app with a seeded fake IDE in `available_ides`.
     async fn test_app() -> Router {

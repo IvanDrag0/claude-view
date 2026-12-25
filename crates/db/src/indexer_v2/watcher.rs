@@ -85,9 +85,11 @@ pub fn start_watcher(
     // without this normalization the `strip_prefix` filter rejects
     // every event silently. Production paths under `~/.claude/projects/`
     // are typically already canonical but the call is cheap and idempotent.
+    // `dunce` because on Windows std returns `\\?\C:\...`, which never
+    // prefixes the plain `C:\...` paths `notify` reports.
     let roots_for_filter: Vec<PathBuf> = projects_dirs
         .iter()
-        .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.clone()))
+        .map(|dir| dunce::canonicalize(dir).unwrap_or_else(|_| dir.clone()))
         .collect();
 
     let mut watcher =

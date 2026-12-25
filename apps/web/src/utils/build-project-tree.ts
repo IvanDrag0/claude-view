@@ -46,7 +46,7 @@ interface TrieNode {
  * Build a hierarchical tree from flat project list using a trie (prefix tree).
  *
  * Algorithm:
- * 1. Build trie from project paths (split on '/')
+ * 1. Build trie from project paths (split on '/' or '\')
  * 2. Collapse common single-child prefix from root (collecting any projects encountered)
  * 3. Emit tree from the first branching point:
  *    - Non-project directory with >1 child → group
@@ -60,7 +60,7 @@ export function buildProjectTree(projects: ProjectSummary[]): ProjectTreeNode[] 
   // Step 1: Build trie from project paths
   const root: TrieNode = { segment: '', children: new Map() }
   for (const project of projects) {
-    const segments = (project.path || '').split('/').filter(Boolean)
+    const segments = (project.path || '').split(/[\\/]/).filter(Boolean)
     let node = root
     for (const seg of segments) {
       if (!node.children.has(seg)) {

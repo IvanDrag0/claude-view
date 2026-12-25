@@ -113,7 +113,7 @@ export function PlanApprovalCard({
     : undefined
 
   // Filename from plan file path for display
-  const planFileName = planFilePath?.split('/').pop()
+  const planFileName = planFilePath?.split(/[\\/]/).pop()
 
   return (
     <InteractiveCardShell

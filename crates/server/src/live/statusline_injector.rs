@@ -93,6 +93,19 @@ fn is_our_command(cmd: &str) -> bool {
     cmd.contains(SENTINEL) || cmd.contains(WRAPPER_SCRIPT_PREFIX)
 }
 
+/// The `statusLine.command` that runs our wrapper.
+///
+/// Claude Code runs it in Git Bash on Windows, where backslashes are escapes.
+fn wrapper_command(wrapper_path: &Path) -> String {
+    let path = wrapper_path.display().to_string();
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path
+    };
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
 /// Build the wrapper shell script content.
 ///
 /// The script:
@@ -102,6 +115,19 @@ fn is_our_command(cmd: &str) -> bool {
 /// 4. If the user had an original command, pipes $input to it and forwards stdout/exit code
 /// 5. If no original command, exits silently (no terminal output)
 fn build_wrapper_script(port: u16, original_command: Option<&str>) -> String {
+    // Git Bash has no `jq`, and its `$PPID` is not a Windows process id: sending it
+    // would bind the session to an unrelated process. The server takes the id from
+    // Claude Code's own session file instead.
+    let windows_post_block = format!(
+        r#"input=$(cat)
+case "$input" in *'"session_id"'*) printf '%s' "$input" | \
+  curl -s -X POST "http://localhost:{port}/api/live/statusline" \
+    -H 'Content-Type: application/json' \
+    --data-binary @- \
+    > /dev/null 2>&1 & ;; esac {sentinel}"#,
+        port = port,
+        sentinel = SENTINEL,
+    );
     let post_block = format!(
         r#"input=$(cat)
 session_id=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
@@ -114,6 +140,12 @@ session_id=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
         port = port,
         sentinel = SENTINEL,
     );
+
+    let post_block = if cfg!(windows) {
+        windows_post_block
+    } else {
+        post_block
+    };
 
     match original_command {
         Some(cmd) if !cmd.trim().is_empty() => {
@@ -225,7 +257,7 @@ fn register_at(settings_path: &Path, wrapper_path: &Path, port: u16) {
     // Point statusLine at our wrapper
     settings["statusLine"] = serde_json::json!({
         "type": "command",
-        "command": format!("'{}'", wrapper_path.display().to_string().replace('\'', "'\\''")),
+        "command": wrapper_command(wrapper_path),
     });
 
     // Validate + write atomically
@@ -368,6 +400,20 @@ mod tests {
         assert!(script.contains("input=$(cat)"));
         let cat_count = script.matches("$(cat)").count();
         assert_eq!(cat_count, 1, "stdin must be read exactly once");
+    }
+
+    /// Git Bash has no jq, reads backslashes as escapes, and its $PPID is not a
+    /// Windows process id.
+    #[cfg(windows)]
+    #[test]
+    fn wrapper_works_in_git_bash() {
+        let script = build_wrapper_script(47892, None);
+        assert!(!script.contains("jq"));
+        assert!(!script.contains("PPID"));
+        assert_eq!(
+            wrapper_command(Path::new(r"D:\dev\.claude-view\statusline-wrapper.sh")),
+            "'D:/dev/.claude-view/statusline-wrapper.sh'"
+        );
     }
 
     #[test]

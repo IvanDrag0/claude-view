@@ -482,7 +482,7 @@ git push origin main --tags    # triggert CI → bouwt → publiceert automatisc
 | macOS (Apple Silicon) | Beschikbaar |
 | macOS (Intel) | Beschikbaar |
 | Linux (x64) | Gepland |
-| Windows (x64) | Gepland |
+| Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
 

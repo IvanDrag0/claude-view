@@ -482,7 +482,7 @@ git push origin main --tags    # attiva la CI → compila → pubblica automatic
 | macOS (Apple Silicon) | Disponibile |
 | macOS (Intel) | Disponibile |
 | Linux (x64) | Pianificato |
-| Windows (x64) | Pianificato |
+| Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
 

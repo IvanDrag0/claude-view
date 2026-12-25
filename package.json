@@ -38,6 +38,7 @@
     "test": "turbo test",
     "preview": "bun run build:sidecar && turbo build --filter=@claude-view/web && unset CLAUDECODE CLAUDE_CODE_SSE_PORT CLAUDE_CODE_ENTRYPOINT && RUST_LOG=warn,claude_view_server=info,claude_view_core=info SUPABASE_URL=${SUPABASE_URL:-https://iebjyftoadahqptmfcio.supabase.co} SHARE_WORKER_URL=https://api-share.claudeview.ai SHARE_VIEWER_URL=https://share.claudeview.ai ./scripts/cq run -p claude-view-server --release",
     "start": "bun run build:sidecar && ./scripts/cq run -p claude-view-server --release",
+    "start:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1",
     "dev:server": "bash scripts/dev-server.sh",
     "test:rust": "./scripts/cq test --workspace",
     "lint:rust": "./scripts/cq clippy --workspace -- -D warnings",

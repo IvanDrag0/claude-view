@@ -49,11 +49,7 @@ pub struct PasteContent {
 impl PromptEntry {
     /// Extract the last path component as a human-readable project name.
     pub fn project_display_name(&self) -> &str {
-        self.project
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or(&self.project)
+        crate::discovery::last_path_component(&self.project)
     }
 
     /// Convert millisecond timestamp to seconds.

@@ -22,7 +22,7 @@ pub use git::{
     resolve_worktree_branch,
 };
 pub use metadata::{extract_session_metadata, ExtractedMetadata};
-pub use paths::{claude_projects_dir, truncate_preview};
+pub use paths::{claude_projects_dir, last_path_component, to_slash, truncate_preview};
 pub use projects::{count_active_sessions, get_projects};
 pub use resolve::{
     encode_project_name, resolve_project_path_with_cwd, resolve_worktree_parent, ResolvedProject,

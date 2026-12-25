@@ -264,7 +264,7 @@ export function SessionCard({
   const remainingFiles = filesEditedPaths.length - topFiles.length
 
   // Extract basename from path
-  const basename = (path: string): string => path.split('/').pop() || path
+  const basename = (path: string): string => path.split(/[\\/]/).pop() || path
 
   return (
     <ContextMenu.Root>
