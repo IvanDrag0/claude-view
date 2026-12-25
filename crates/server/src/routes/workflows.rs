@@ -399,8 +399,11 @@ mod tests {
         Router,
     };
     use claude_view_db::Database;
-    use tempfile::TempDir;
     use tower::ServiceExt;
+
+    mod test_env {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../test_env.rs"));
+    }
 
     async fn test_db() -> Database {
         Database::new_in_memory().await.expect("in-memory DB")
@@ -490,7 +493,12 @@ stages:
 
     #[tokio::test]
     async fn test_create_and_get_workflow() {
-        let _tmp = TempDir::new().unwrap();
+        if let Some(mut command) = test_env::command() {
+            let fixture = tempfile::tempdir().unwrap();
+            command.env("CLAUDE_VIEW_DATA_DIR", fixture.path());
+            test_env::run(command);
+            return;
+        }
         let yaml = "name: \"Test Wf\"\ndescription: \"Test\"\nauthor: \"user\"\ncategory: \"Dev\"\nstages: []";
         let app = Router::new()
             .nest("/api", router())

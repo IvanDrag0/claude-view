@@ -414,10 +414,9 @@ mod tests {
     #[tokio::test]
     async fn test_open_rejects_path_traversal() {
         let app = test_app().await;
-        // Use /tmp as the project dir (always exists on macOS/Linux).
         let req = serde_json::json!({
             "ide": "testvscode",
-            "projectPath": "/tmp",
+            "projectPath": std::env::temp_dir(),
             "filePath": "../etc/passwd",
         });
         let (status, body) = post_json(app, "/api/ide/open", &req).await;

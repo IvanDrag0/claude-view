@@ -256,9 +256,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_scan_repo_not_a_git_repo() {
-        // Use /tmp to ensure we're outside any git repository hierarchy
+        // Use temp_root to ensure we're outside any git repository hierarchy
         // (tempfile::TempDir::new() may create dirs inside the current project)
-        let tmp = TempDir::new_in("/tmp").unwrap();
+        let tmp = TempDir::new_in(crate::git_correlation::temp_root()).unwrap();
         let result = scan_repo_commits(tmp.path(), None, None).await;
 
         // For a non-git directory, we should either:

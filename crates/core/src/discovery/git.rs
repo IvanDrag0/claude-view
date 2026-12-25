@@ -207,11 +207,17 @@ mod tests {
         // it walks up and finds the REPO'S `.git`, falsely returning Some.
         // That was the root cause of the pre-push flake seen under lefthook.
         // `/tmp` on macOS (`/private/tmp`) has no git ancestor, so the
-        // tempdir created here is guaranteed hermetic.
+        // tempdir created here is guaranteed hermetic. Windows has no `/tmp`,
+        // and its temp folder does not follow `$TMPDIR`.
+        let outside_repo = if cfg!(windows) {
+            std::env::temp_dir()
+        } else {
+            "/tmp".into()
+        };
         let tmp = tempfile::Builder::new()
             .prefix("claude-view-git-test-")
-            .tempdir_in("/tmp")
-            .expect("mktemp in /tmp");
+            .tempdir_in(outside_repo)
+            .expect("mktemp outside the repo");
         let path = tmp.path().to_str().expect("tempdir path must be utf8");
         let root = resolve_git_root(path).await;
         assert!(

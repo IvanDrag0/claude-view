@@ -288,8 +288,13 @@ fn a10_2_tool_use_without_name_skipped() {
 #[tokio::test]
 async fn a10_3_non_git_dir_returns_zero_commits_no_error() {
     // Use a temp directory that definitely isn't a git repo
-    // Create it in /tmp to ensure we're outside any git repo
-    let tmp = tempfile::TempDir::new_in("/tmp").unwrap();
+    // Create it in /tmp (the temp folder on Windows) to ensure we're outside any git repo
+    let temp_root = if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let tmp = tempfile::TempDir::new_in(temp_root).unwrap();
 
     let result = scan_repo_commits(tmp.path(), None, None).await;
 
