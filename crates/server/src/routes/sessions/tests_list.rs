@@ -6,6 +6,10 @@ use axum::http::StatusCode;
 
 use super::tests_common::*;
 
+mod test_env {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../test_env.rs"));
+}
+
 // ========================================================================
 // GET /api/sessions tests
 // ========================================================================
@@ -427,4 +431,102 @@ async fn test_list_sessions_multiple_filters_combined() {
     let json: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(json["total"], 1);
     assert_eq!(json["sessions"][0]["id"], "sess-1");
+}
+
+// ========================================================================
+// Text search
+// ========================================================================
+
+/// Re-run the current test in a child process that finds its transcripts in a temporary folder.
+/// Returns that folder in the child, and `None` in the parent once the child passed.
+fn isolated_project_root() -> Option<std::path::PathBuf> {
+    const ROOTS: &str = "CLAUDE_VIEW_PROJECT_ROOTS";
+    if let Some(mut command) = test_env::command() {
+        let root = tempfile::tempdir().unwrap();
+        command.env(ROOTS, root.path());
+        test_env::run(command);
+        return None;
+    }
+    Some(std::env::var_os(ROOTS).unwrap().into())
+}
+
+/// Seed a session of project `name` whose transcript in `root` holds the word "needle".
+async fn seed_needle(
+    fx: &CatalogFixture,
+    root: &std::path::Path,
+    name: &str,
+    mut session: claude_view_core::SessionInfo,
+) {
+    session.project = format!("-home-user-{name}");
+    let folder = root.join(&session.project);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(format!("{}.jsonl", session.id)),
+        r#"{"type":"user","message":{"role":"user","content":"needle"}}"#,
+    )
+    .unwrap();
+    fx.seed(session, name).await;
+}
+
+#[tokio::test]
+async fn query_filters_are_applied() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let fx = CatalogFixture::new().await;
+    let at = |time: &str| time.parse::<jiff::Timestamp>().unwrap().as_second();
+
+    let old = make_session("demo-old", "", at("2026-11-15T10:00:00Z"));
+    seed_needle(&fx, &root, "demo", old).await;
+    let mut new = make_session("demo-new", "", at("2026-12-10T10:00:00Z"));
+    new.files_touched = vec![r"C:\Work\demo\src\main file.rs".to_string()];
+    new.skills_used = vec!["tools:commit".to_string()];
+    seed_needle(&fx, &root, "demo", new).await;
+    let other = make_session("other-new", "", at("2026-12-11T10:00:00Z"));
+    seed_needle(&fx, &root, "other", other).await;
+
+    for (query, expected) in [
+        ("project:demo needle", vec!["demo-new", "demo-old"]),
+        ("after:2026-12-01 needle", vec!["demo-new", "other-new"]),
+        ("needle before:2026-12-01", vec!["demo-old"]),
+        ("after:2026-12-10 before:2026-12-11", vec!["demo-new"]),
+        (r#"path:"src/main file.rs" needle"#, vec!["demo-new"]),
+        ("skill:tools:commit", vec!["demo-new"]),
+        ("project:demo absent", vec![]),
+    ] {
+        let uri = format!("/api/search?q={}", urlencoding::encode(query));
+        let (status, body) = do_get(fx.app(), &uri).await;
+        assert_eq!(status, StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let mut found: Vec<&str> = json["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|session| session["sessionId"].as_str().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, expected, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn history_search_keeps_todays_sessions() {
+    let Some(root) = isolated_project_root() else {
+        return;
+    };
+    let fx = CatalogFixture::new().await;
+    let now = jiff::Timestamp::now().as_second();
+    let mut session = make_session("recent", "", now - 600);
+    session.duration_seconds = 0;
+    session.git_branch = Some("feature".to_string());
+    seed_needle(&fx, &root, "demo", session).await;
+
+    for filters in ["", "&branches=main,feature"] {
+        let uri = format!("/api/sessions?q=needle&time_before={now}{filters}");
+        let (status, body) = do_get(fx.app(), &uri).await;
+        assert_eq!(status, StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["total"], 1, "{uri}");
+        assert_eq!(json["sessions"][0]["id"], "recent");
+    }
 }

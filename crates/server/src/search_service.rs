@@ -7,61 +7,133 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use claude_view_db::SearchPrefilter;
-use claude_view_search::types::SearchResponse;
-use claude_view_search::{unified_search, UnifiedSearchOptions};
+/// Shared filters for all search entry points.
+pub use claude_view_db::SearchPrefilter as SearchFilters;
+use claude_view_search::types::{MatchHit, SearchResponse, SessionHit};
+use claude_view_search::{unified_search, JsonlFile, UnifiedSearchOptions};
 
 use crate::error::ApiError;
 use crate::routes::grep::collect_jsonl_files;
 use crate::state::AppState;
 
-/// Shared filter struct for all search entry points.
-#[derive(Debug, Default)]
-pub struct SearchFilters {
-    pub project: Option<String>,
-    pub branch: Option<String>,
-    pub model: Option<String>,
-    /// ISO date string "YYYY-MM-DD"
-    pub after: Option<String>,
-    /// ISO date string "YYYY-MM-DD"
-    pub before: Option<String>,
+/// Split a comma-separated URL parameter into its values.
+pub(crate) fn comma_list(param: Option<&str>) -> Vec<String> {
+    param
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
-/// Parse ISO date string ("YYYY-MM-DD") to Unix timestamp (midnight UTC).
-fn parse_iso_date(s: &str) -> Option<i64> {
-    jiff::civil::Date::strptime("%Y-%m-%d", s).ok().map(|d| {
-        d.at(0, 0, 0, 0)
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .unwrap()
-            .timestamp()
-            .as_second()
-    })
+/// First second of a "YYYY-MM-DD" day in the local time zone.
+pub(crate) fn day_start(date: &str) -> Option<i64> {
+    let date = jiff::civil::Date::strptime("%Y-%m-%d", date).ok()?;
+    let start = date.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()?;
+    Some(start.timestamp().as_second())
+}
+
+/// Move the filters typed in a query into `filters` and return the text that is left.
+///
+/// Reads `project:`, `path:`, `skill:`, `after:` and `before:`; a value with spaces is
+/// quoted (`path:"my file.rs"`). A typed project or date replaces the one already set.
+/// `after:` includes its day, `before:` ends when its day starts. A filter with no value
+/// or an unreadable date stays in the text.
+fn take_filters(query: &str, filters: &mut SearchFilters) -> String {
+    let mut text = String::new();
+    let mut rest = query;
+    while !rest.is_empty() {
+        let token = rest.trim_start();
+        if let Some(length) = take_filter(token, filters) {
+            rest = &token[length..];
+            continue;
+        }
+        let space = rest.len() - token.len();
+        let end = space + token.find(char::is_whitespace).unwrap_or(token.len());
+        text.push_str(&rest[..end]);
+        rest = &rest[end..];
+    }
+    text.trim().to_string()
+}
+
+/// Read one filter at the start of `token` and return its length.
+fn take_filter(token: &str, filters: &mut SearchFilters) -> Option<usize> {
+    let (key, after_key) = token.split_once(':')?;
+    let quoted = after_key
+        .strip_prefix('"')
+        .and_then(|value| value.split_once('"'));
+    let (value, value_length) = match quoted {
+        Some((value, _)) => (value, value.len() + 2),
+        None => {
+            let value = after_key.split(char::is_whitespace).next()?;
+            (value, value.len())
+        }
+    };
+    if value.is_empty() {
+        return None;
+    }
+    match key {
+        "project" => filters.projects = vec![value.to_string()],
+        "path" => filters.paths.push(value.to_string()),
+        "skill" => filters.skills.push(value.to_string()),
+        "after" => filters.after = Some(day_start(value)?),
+        "before" => filters.before = Some(day_start(value)? - 1),
+        _ => return None,
+    }
+    Some(key.len() + 1 + value_length)
+}
+
+/// List the newest sessions, for a query that holds only filters.
+fn newest_sessions(mut files: Vec<JsonlFile>, limit: usize, offset: usize) -> SearchResponse {
+    files.sort_by(|a, b| (b.modified_at, &a.session_id).cmp(&(a.modified_at, &b.session_id)));
+    SearchResponse {
+        query: String::new(),
+        total_sessions: files.len(),
+        total_matches: 0,
+        elapsed_ms: 0.0,
+        sessions: files
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|file| SessionHit {
+                session_id: file.session_id,
+                project: file.project,
+                branch: None,
+                modified_at: file.modified_at,
+                match_count: 0,
+                best_score: 0.0,
+                top_match: MatchHit {
+                    role: "unknown".to_string(),
+                    turn_number: 0,
+                    snippet: String::new(),
+                    timestamp: file.modified_at,
+                },
+                matches: vec![],
+                engines: vec![],
+            })
+            .collect(),
+    }
 }
 
 /// The ONE search function. Every search entry point calls this.
 pub async fn execute_search(
     state: &Arc<AppState>,
     query: &str,
-    filters: &SearchFilters,
+    mut filters: SearchFilters,
     limit: usize,
     offset: usize,
     skip_snippets: bool,
 ) -> Result<SearchResponse, ApiError> {
-    // 1. Build SQLite pre-filter from shared filters.
-    let prefilter = SearchPrefilter {
-        project: filters.project.clone(),
-        branch: filters.branch.clone(),
-        model: filters.model.clone(),
-        after: filters.after.as_deref().and_then(parse_iso_date),
-        before: filters.before.as_deref().and_then(parse_iso_date),
-    };
+    // 1. Add the filters typed in the query to the ones the caller chose.
+    let text = take_filters(query, &mut filters);
 
     // 2. SQL pre-filter (only if any filters set).
-    let session_ids: Option<HashSet<String>> = if !prefilter.is_empty() {
+    let session_ids: Option<HashSet<String>> = if !filters.is_empty() {
         Some(
             state
                 .db
-                .search_prefilter_session_ids(&prefilter)
+                .search_prefilter_session_ids(&filters)
                 .await
                 .map_err(|e| ApiError::Internal(format!("Pre-filter: {e}")))?,
         )
@@ -70,31 +142,30 @@ pub async fn execute_search(
     };
 
     // 3. Collect JSONL files (narrowed by session IDs when filtered).
-    let project_filter = prefilter.project.clone();
-    let session_ids_clone = session_ids.clone();
-    let jsonl_files = tokio::task::spawn_blocking(move || {
-        collect_jsonl_files(project_filter.as_deref(), session_ids_clone.as_ref())
-    })
-    .await
-    .map_err(|e| ApiError::Internal(format!("File collection join: {e}")))?
-    .unwrap_or_else(|e| {
-        tracing::warn!("Failed to collect JSONL files: {e}");
-        vec![]
-    });
+    let jsonl_files =
+        tokio::task::spawn_blocking(move || collect_jsonl_files(session_ids.as_ref()))
+            .await
+            .map_err(|e| ApiError::Internal(format!("File collection join: {e}")))?
+            .unwrap_or_else(|e| {
+                tracing::warn!("Failed to collect JSONL files: {e}");
+                vec![]
+            });
 
     // 4. Run grep search in spawn_blocking.
-    let q_owned = query.to_string();
     let start = std::time::Instant::now();
 
-    let result = tokio::task::spawn_blocking(move || {
+    let mut response = tokio::task::spawn_blocking(move || {
+        if text.is_empty() {
+            return Ok(newest_sessions(jsonl_files, limit, offset));
+        }
         let opts = UnifiedSearchOptions {
-            query: q_owned,
+            query: text,
             scope: None,
             limit,
             offset,
             skip_snippets,
         };
-        unified_search(&jsonl_files, &opts)
+        unified_search(&jsonl_files, &opts).map(|result| result.response)
     })
     .await
     .map_err(|e| {
@@ -115,7 +186,7 @@ pub async fn execute_search(
     })?
     .map_err(|e| ApiError::Internal(format!("Search failed: {e}")))?;
 
-    let mut response = result.response;
+    response.query = query.to_string();
     response.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
 
     Ok(response)

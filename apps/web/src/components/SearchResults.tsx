@@ -26,6 +26,8 @@ export function SearchResults() {
     isDebouncing,
   } = useSearch(query, {
     limit: 50,
+    project: searchParams.get('project'),
+    branch: searchParams.get('branch'),
   })
 
   const handleClearSearch = () => {

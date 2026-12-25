@@ -1,30 +1,34 @@
 //! Lightweight SQLite pre-filter for search.
 //!
-//! Returns session IDs matching structured filters (project, branch, model, date).
+//! Returns session IDs matching structured filters (project, branch, model, path, skill, date).
 //! Used by the search handler to narrow the file set before grep runs.
 
 use crate::{Database, DbResult};
+use claude_view_core::NO_BRANCH_SENTINEL;
 use std::collections::HashSet;
 
 /// Structured filters for search pre-filtering.
-/// All fields are optional — None means no filter on that dimension.
-#[derive(Debug, Default)]
+/// An empty list or None means no filter on that dimension.
+#[derive(Debug, Default, PartialEq)]
 pub struct SearchPrefilter {
-    pub project: Option<String>,
-    pub branch: Option<String>,
-    pub model: Option<String>,
-    pub after: Option<i64>,  // Unix timestamp — filter on last_message_at
-    pub before: Option<i64>, // Unix timestamp — filter on last_message_at
+    /// Sessions of any of these projects, each given by name, folder, git root or id.
+    pub projects: Vec<String>,
+    /// Sessions on any of these branches; "~" stands for no branch.
+    pub branches: Vec<String>,
+    /// Sessions whose primary model is any of these.
+    pub models: Vec<String>,
+    /// Sessions that touched a file matching each of these parts of a path.
+    pub paths: Vec<String>,
+    /// Sessions that used all of these skills.
+    pub skills: Vec<String>,
+    pub after: Option<i64>,  // Unix timestamp, inclusive, on last_message_at
+    pub before: Option<i64>, // Unix timestamp, inclusive, on last_message_at
 }
 
 impl SearchPrefilter {
     /// Returns true if no filters are set (caller can skip SQLite entirely).
     pub fn is_empty(&self) -> bool {
-        self.project.is_none()
-            && self.branch.is_none()
-            && self.model.is_none()
-            && self.after.is_none()
-            && self.before.is_none()
+        *self == Self::default()
     }
 }
 
@@ -32,12 +36,14 @@ impl Database {
     /// Return session IDs matching structured filters.
     ///
     /// Uses the polymorphic project filter pattern (CLAUDE.md Hard Rule):
-    /// checks BOTH `project_id` AND `git_root` for any project filter value.
+    /// checks `project_id`, `git_root`, `project_path` and `project_display_name`
+    /// for any project filter value.
     ///
     /// Column name mapping (actual schema):
     /// - branch  → `git_branch`
     /// - model   → `primary_model`
-    /// - project → `project_id` OR `git_root`
+    /// - path    → `files_touched`
+    /// - skill   → `skills_used`
     /// - after/before → `last_message_at`
     pub async fn search_prefilter_session_ids(
         &self,
@@ -45,36 +51,50 @@ impl Database {
     ) -> DbResult<HashSet<String>> {
         let mut qb = sqlx::QueryBuilder::new("SELECT session_id FROM session_stats WHERE 1=1");
 
-        if let Some(ref project) = filter.project {
-            // Polymorphic project filter — check BOTH project_id AND git_root.
-            // The sidebar sends git_root paths (e.g. `/Users/testuser/dev/project`)
-            // for 98%+ of sessions; project_id is the encoded form (e.g. `-Users-...`).
-            qb.push(" AND (project_id = ");
-            qb.push_bind(project);
-            qb.push(" OR (git_root IS NOT NULL AND git_root <> '' AND git_root = ");
-            qb.push_bind(project);
+        if !filter.projects.is_empty() {
+            // The sidebar sends an encoded `project_id` or a git root; people type the name.
+            qb.push(" AND EXISTS (SELECT 1 FROM json_each(");
+            qb.push_bind(json_list(&filter.projects));
+            qb.push(") WHERE value IN (project_id, git_root, project_path, project_display_name))");
+        }
+
+        if !filter.branches.is_empty() {
+            qb.push(" AND COALESCE(NULLIF(git_branch, ''), ");
+            qb.push_bind(NO_BRANCH_SENTINEL);
+            qb.push(") IN (SELECT value FROM json_each(");
+            qb.push_bind(json_list(&filter.branches));
             qb.push("))");
         }
 
-        if let Some(ref branch) = filter.branch {
-            // Column is git_branch (not branch)
-            qb.push(" AND git_branch = ");
-            qb.push_bind(branch);
+        if !filter.models.is_empty() {
+            qb.push(" AND primary_model IN (SELECT value FROM json_each(");
+            qb.push_bind(json_list(&filter.models));
+            qb.push("))");
         }
 
-        if let Some(ref model) = filter.model {
-            // Column is primary_model (not model)
-            qb.push(" AND primary_model = ");
-            qb.push_bind(model);
+        for path in &filter.paths {
+            // Either slash matches, and so does any part of the path.
+            qb.push(
+                r" AND EXISTS (SELECT 1 FROM json_each(files_touched)
+                   WHERE instr(lower(replace(value, '\', '/')), ",
+            );
+            qb.push_bind(path.replace('\\', "/").to_ascii_lowercase());
+            qb.push(") > 0)");
+        }
+
+        for skill in &filter.skills {
+            qb.push(" AND ");
+            qb.push_bind(skill);
+            qb.push(" IN (SELECT value FROM json_each(skills_used))");
         }
 
         if let Some(after) = filter.after {
-            qb.push(" AND last_message_at > ");
+            qb.push(" AND last_message_at >= ");
             qb.push_bind(after);
         }
 
         if let Some(before) = filter.before {
-            qb.push(" AND last_message_at < ");
+            qb.push(" AND last_message_at <= ");
             qb.push_bind(before);
         }
 
@@ -82,6 +102,10 @@ impl Database {
 
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
+}
+
+fn json_list(values: &[String]) -> String {
+    serde_json::to_string(values).expect("a list of strings serializes")
 }
 
 #[cfg(test)]
@@ -121,7 +145,7 @@ mod tests {
         let db = setup_db().await;
         // Filter by git_root path — the polymorphic filter must match this
         let filter = SearchPrefilter {
-            project: Some("/dev/proj-a".to_string()),
+            projects: vec!["/dev/proj-a".to_string()],
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -135,7 +159,7 @@ mod tests {
         let db = setup_db().await;
         // Filter by project_id (encoded form) — should also match
         let filter = SearchPrefilter {
-            project: Some("proj-b".to_string()),
+            projects: vec!["proj-b".to_string()],
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -147,7 +171,7 @@ mod tests {
     async fn test_prefilter_by_branch() {
         let db = setup_db().await;
         let filter = SearchPrefilter {
-            branch: Some("main".to_string()),
+            branches: vec!["main".to_string()],
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -161,7 +185,7 @@ mod tests {
     async fn test_prefilter_by_model() {
         let db = setup_db().await;
         let filter = SearchPrefilter {
-            model: Some("claude-3-5-sonnet-20241022".to_string()),
+            models: vec!["claude-3-5-sonnet-20241022".to_string()],
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -173,8 +197,8 @@ mod tests {
     async fn test_prefilter_by_project_and_branch() {
         let db = setup_db().await;
         let filter = SearchPrefilter {
-            project: Some("/dev/proj-a".to_string()),
-            branch: Some("main".to_string()),
+            projects: vec!["/dev/proj-a".to_string()],
+            branches: vec!["main".to_string()],
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -185,7 +209,7 @@ mod tests {
     #[tokio::test]
     async fn test_prefilter_by_date_range_after() {
         let db = setup_db().await;
-        // last_message_at > 1710000150 → s2 (200) and s3 (300)
+        // last_message_at >= 1710000150 → s2 (200) and s3 (300)
         let filter = SearchPrefilter {
             after: Some(1710000150),
             ..Default::default()
@@ -199,9 +223,9 @@ mod tests {
     #[tokio::test]
     async fn test_prefilter_by_date_range_before() {
         let db = setup_db().await;
-        // last_message_at < 1710000200 → s1 (100) only
+        // last_message_at <= 1710000199 → s1 (100) only
         let filter = SearchPrefilter {
-            before: Some(1710000200),
+            before: Some(1710000199),
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -212,10 +236,10 @@ mod tests {
     #[tokio::test]
     async fn test_prefilter_by_date_range_combined() {
         let db = setup_db().await;
-        // 1710000100 < last_message_at < 1710000300 → s2 (200) only
+        // 1710000101 <= last_message_at <= 1710000299 → s2 (200) only
         let filter = SearchPrefilter {
-            after: Some(1710000100),
-            before: Some(1710000300),
+            after: Some(1710000101),
+            before: Some(1710000299),
             ..Default::default()
         };
         let ids = db.search_prefilter_session_ids(&filter).await.unwrap();
@@ -227,17 +251,17 @@ mod tests {
     async fn test_prefilter_is_empty() {
         assert!(SearchPrefilter::default().is_empty());
         assert!(!SearchPrefilter {
-            project: Some("x".to_string()),
+            projects: vec!["x".to_string()],
             ..Default::default()
         }
         .is_empty());
         assert!(!SearchPrefilter {
-            branch: Some("main".to_string()),
+            branches: vec!["main".to_string()],
             ..Default::default()
         }
         .is_empty());
         assert!(!SearchPrefilter {
-            model: Some("opus".to_string()),
+            models: vec!["opus".to_string()],
             ..Default::default()
         }
         .is_empty());
