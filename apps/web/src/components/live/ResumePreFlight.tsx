@@ -10,7 +10,8 @@ interface ResumePreFlightProps {
   sessionId: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  onResume: (sessionId: string) => void
+  /** `model` is set only when the user picked one. */
+  onResume: (sessionId: string, model?: string) => void
 }
 
 /** Mounted only once the estimate is in, so a closed dialog loads no models. */
@@ -38,21 +39,17 @@ function ModelSelect({ model, onChange }: { model: string; onChange: (model: str
 }
 
 export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: ResumePreFlightProps) {
-  // null = not yet loaded, let backend pick the session's original model
-  const [model, setModel] = useState<string | null>(null)
+  // Unset until the user picks one; the estimate then uses the session's own model
+  const [model, setModel] = useState<string>()
 
   // Reset model when switching sessions so stale selection doesn't carry over
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is an intentional trigger
   useEffect(() => {
-    setModel(null)
+    setModel(undefined)
   }, [sessionId])
 
-  // Use model for the query key only after it's been synced from the backend.
-  // While model is null, we omit it so the initial fetch and the post-sync state
-  // share the same cache entry — avoiding a redundant double-fetch.
-  const queryModel = model !== null ? model : undefined
   const estimate = useQuery({
-    queryKey: ['cost-estimate', sessionId, queryModel],
+    queryKey: ['cost-estimate', sessionId, model],
     queryFn: async (): Promise<CostEstimate> => {
       const body: Record<string, string> = { session_id: sessionId }
       if (model) body.model = model
@@ -66,13 +63,6 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
     },
     enabled: open && !!sessionId,
   })
-
-  // Sync model selector from the first estimate response (session's original model)
-  useEffect(() => {
-    if (estimate.data && model === null) {
-      setModel(estimate.data.model)
-    }
-  }, [estimate.data, model])
 
   const data = estimate.data
 
@@ -191,7 +181,7 @@ export function ResumePreFlight({ sessionId, open, onOpenChange, onResume }: Res
               type="button"
               onClick={() => {
                 onOpenChange(false)
-                onResume(sessionId)
+                onResume(sessionId, model)
               }}
               disabled={!data}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"

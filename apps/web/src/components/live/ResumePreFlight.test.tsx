@@ -143,8 +143,8 @@ describe('ResumePreFlight', () => {
     })
     fireEvent.click(resumeButton)
 
-    // onResume called with ONLY sessionId (no controlId)
-    expect(onResume).toHaveBeenCalledWith('sess-1')
+    // No model picked, so none is passed (and no controlId)
+    expect(onResume).toHaveBeenCalledWith('sess-1', undefined)
     // Dialog closed
     expect(onOpenChange).toHaveBeenCalledWith(false)
     // NO fetch to /api/sessions/resume

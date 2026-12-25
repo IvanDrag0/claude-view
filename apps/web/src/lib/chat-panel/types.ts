@@ -136,7 +136,6 @@ export type RawEvent =
   | { type: 'SEND_MESSAGE'; text: string; localId: string; model?: string; permissionMode?: string }
   | { type: 'FORK_SESSION'; message?: string }
   | { type: 'TAKEOVER_CLI'; model?: string }
-  | { type: 'RESUME_WITH_OPTIONS'; permissionMode?: string; model?: string }
   | {
       type: 'RESPOND_PERMISSION'
       requestId: string

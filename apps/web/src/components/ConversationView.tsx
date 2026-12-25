@@ -22,6 +22,7 @@ import { ExpandProvider } from '../contexts/ExpandContext'
 import { ThreadHighlightProvider } from '../contexts/ThreadHighlightContext'
 import { useChatPanel } from '../hooks/use-chat-panel'
 import { useCommandExecutor } from '../hooks/use-command-executor'
+import { resolveSessionModel, useAvailableModels } from '../hooks/use-models'
 import type { ProjectSummary } from '../hooks/use-projects'
 import { useProjectSessions } from '../hooks/use-projects'
 import { useRichSessionData } from '../hooks/use-rich-session-data'
@@ -104,22 +105,18 @@ export function ConversationView() {
   // Loading: gate on sessionDetail only (blocks arrive async from new hook)
   const isLoading = isFileGone ? false : !sessionDetail && !detailError
 
-  // Model selection for resume (persisted in localStorage)
-  const [resumeModel, setResumeModel] = useState<string>(() => {
+  // Model the chat page opens with: the one picked here, else what it would use anyway
+  const [lastModel] = useState<string>(() => {
     try {
       return localStorage.getItem('claude-view:last-model') ?? 'sonnet'
     } catch {
       return 'sonnet'
     }
   })
-  const handleResumeModelChange = useCallback((model: string) => {
-    setResumeModel(model)
-    try {
-      localStorage.setItem('claude-view:last-model', model)
-    } catch {
-      /* noop */
-    }
-  }, [])
+  const [pickedModel, setPickedModel] = useState<string>()
+  const { options: modelOptions } = useAvailableModels()
+  const resumeModel =
+    pickedModel ?? resolveSessionModel(sessionDetail?.primaryModel, modelOptions) ?? lastModel
 
   const displayMode = useMonitorStore((s) => s.displayMode)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
@@ -499,12 +496,12 @@ export function ConversationView() {
                     <span className="text-xs text-gray-500 dark:text-gray-400 block mb-1.5">
                       Model
                     </span>
-                    <ModelSelector model={resumeModel} onModelChange={handleResumeModelChange} />
+                    <ModelSelector model={resumeModel} onModelChange={setPickedModel} />
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      navigate(`/chat/${sessionId}`)
+                      navigate(`/chat/${sessionId}`, { state: { model: pickedModel } })
                     }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
                   >

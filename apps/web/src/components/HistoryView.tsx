@@ -749,8 +749,8 @@ export function HistoryView() {
             onOpenChange={(open) => {
               if (!open) setResumeSessionId(null)
             }}
-            onResume={(sid) => {
-              navigate(`/?focus=${encodeURIComponent(sid)}`)
+            onResume={(sid, model) => {
+              navigate(`/chat/${sid}`, { state: { model } })
             }}
           />
         )}
