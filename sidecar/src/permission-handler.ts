@@ -1,5 +1,10 @@
 // sidecar/src/permission-handler.ts
-import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  ElicitationRequest,
+  ElicitationResult,
+  PermissionResult,
+  PermissionUpdate,
+} from '@anthropic-ai/claude-agent-sdk'
 import type {
   AskQuestion,
   Elicitation,
@@ -25,6 +30,7 @@ interface PendingPermission {
 
 interface PendingQuestion {
   resolve: (result: PermissionResult) => void
+  originalInput: Record<string, unknown>
 }
 
 interface PendingPlan {
@@ -33,7 +39,8 @@ interface PendingPlan {
 }
 
 interface PendingElicitation {
-  resolve: (result: PermissionResult) => void
+  resolve: (result: ElicitationResult) => void
+  field: string
 }
 
 export class PermissionHandler {
@@ -58,14 +65,6 @@ export class PermissionHandler {
     if (toolName === 'ExitPlanMode') {
       return this.handlePlan(requestId, input, options, emit)
     }
-    // MCP elicitation — detect by shape (has prompt field, not a standard tool)
-    if (
-      input.prompt &&
-      typeof input.prompt === 'string' &&
-      !['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob'].includes(toolName)
-    ) {
-      return this.handleElicitation(requestId, toolName, input, options, emit)
-    }
 
     return this.handlePermission(requestId, toolName, input, options, emit, timeoutMs)
   }
@@ -79,6 +78,7 @@ export class PermissionHandler {
     return new Promise((resolve) => {
       this.questions.set(requestId, {
         resolve: (result) => resolve(result),
+        originalInput: input,
       })
 
       options.signal.addEventListener(
@@ -131,25 +131,30 @@ export class PermissionHandler {
     })
   }
 
-  private handleElicitation(
-    requestId: string,
-    toolName: string,
-    input: Record<string, unknown>,
-    options: CanUseToolOptions,
+  /**
+   * Ask the user for input an MCP server requested. The card returns one line of
+   * text, so a request that is not a form with a single text field is declined.
+   */
+  async handleElicitation(
+    request: ElicitationRequest,
+    signal: AbortSignal,
     emit: (event: ServerEvent) => void,
-  ): Promise<PermissionResult> {
-    return new Promise((resolve) => {
-      this.elicitations.set(requestId, {
-        resolve: (result) => resolve(result),
-      })
+  ): Promise<ElicitationResult> {
+    const fields = Object.entries(
+      (request.requestedSchema?.properties ?? {}) as Record<string, { type?: string }>,
+    )
+    if (fields.length !== 1 || fields[0][1].type !== 'string') return { action: 'decline' }
+    const field = fields[0][0]
+    const requestId = crypto.randomUUID()
 
-      options.signal.addEventListener(
+    return new Promise((resolve) => {
+      this.elicitations.set(requestId, { resolve, field })
+
+      signal.addEventListener(
         'abort',
         () => {
-          if (this.elicitations.has(requestId)) {
-            this.elicitations.delete(requestId)
-            resolve({ behavior: 'deny', message: 'Elicitation aborted' })
-          }
+          this.elicitations.delete(requestId)
+          resolve({ action: 'cancel' })
         },
         { once: true },
       )
@@ -157,9 +162,9 @@ export class PermissionHandler {
       emit({
         type: 'elicitation',
         requestId,
-        toolName,
-        toolInput: input,
-        prompt: (input.prompt as string) ?? '',
+        toolName: request.serverName,
+        toolInput: { ...request },
+        prompt: request.message,
       } satisfies Elicitation)
     })
   }
@@ -237,7 +242,7 @@ export class PermissionHandler {
     const pending = this.questions.get(requestId)
     if (!pending) return false
     this.questions.delete(requestId)
-    pending.resolve({ behavior: 'allow', updatedInput: { answers } })
+    pending.resolve({ behavior: 'allow', updatedInput: { ...pending.originalInput, answers } })
     return true
   }
 
@@ -268,11 +273,11 @@ export class PermissionHandler {
     const pending = this.elicitations.get(requestId)
     if (!pending) return false
     this.elicitations.delete(requestId)
-    pending.resolve({ behavior: 'allow', updatedInput: { response } })
+    pending.resolve({ action: 'accept', content: { [pending.field]: response } })
     return true
   }
 
-  /** Drain all pending — deny permissions, reject plans, empty answers/responses */
+  /** Drain all pending — deny permissions, reject plans, empty answers, cancel elicitations */
   drainAll(): void {
     for (const [, p] of this.permissions) {
       if (p.timer) clearTimeout(p.timer)
@@ -280,25 +285,23 @@ export class PermissionHandler {
     }
     this.permissions.clear()
     for (const [, p] of this.questions)
-      p.resolve({ behavior: 'allow', updatedInput: { answers: {} } })
+      p.resolve({ behavior: 'allow', updatedInput: { ...p.originalInput, answers: {} } })
     this.questions.clear()
     for (const [, p] of this.plans) p.resolve({ behavior: 'deny', message: 'Session closing' })
     this.plans.clear()
-    for (const [, p] of this.elicitations)
-      p.resolve({ behavior: 'allow', updatedInput: { response: '' } })
+    for (const [, p] of this.elicitations) p.resolve({ action: 'cancel' })
     this.elicitations.clear()
   }
 
   /** Drain only interactive maps (questions/plans/elicitations) — for WS disconnect */
   drainInteractive(): void {
     for (const [, p] of this.questions)
-      p.resolve({ behavior: 'allow', updatedInput: { answers: {} } })
+      p.resolve({ behavior: 'allow', updatedInput: { ...p.originalInput, answers: {} } })
     this.questions.clear()
     for (const [, p] of this.plans)
       p.resolve({ behavior: 'deny', message: 'Frontend disconnected' })
     this.plans.clear()
-    for (const [, p] of this.elicitations)
-      p.resolve({ behavior: 'allow', updatedInput: { response: '' } })
+    for (const [, p] of this.elicitations) p.resolve({ action: 'cancel' })
     this.elicitations.clear()
   }
 

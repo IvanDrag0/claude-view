@@ -2,6 +2,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { PermissionHandler } from './permission-handler.js'
 
+const questionInput = {
+  questions: [{ question: 'Q', header: 'H', options: [], multiSelect: false }],
+}
+
+const nameRequest = {
+  serverName: 'test',
+  message: 'Enter name:',
+  requestedSchema: { type: 'object', properties: { name: { type: 'string' } } },
+}
+
 describe('PermissionHandler', () => {
   it('routes AskUserQuestion to ask_question event', async () => {
     const handler = new PermissionHandler()
@@ -153,33 +163,6 @@ describe('PermissionHandler', () => {
     }
   })
 
-  it('routes MCP elicitation tools (non-standard, with prompt field) to elicitation event', async () => {
-    const handler = new PermissionHandler()
-    const events: unknown[] = []
-    const emit = (e: unknown) => {
-      events.push(e)
-    }
-
-    const signal = new AbortController().signal
-    const promise = handler.handleCanUseTool(
-      'mcp__my_server__gather_info', // non-standard tool name
-      { prompt: 'What is your GitHub username?' },
-      { signal, toolUseID: 'tu_elicit' },
-      emit,
-    )
-
-    expect(events).toHaveLength(1)
-    const ev = events[0] as Record<string, unknown>
-    expect(ev.type).toBe('elicitation')
-    expect(ev.prompt).toBe('What is your GitHub username?')
-
-    const requestId = ev.requestId as string
-    handler.resolveElicitation(requestId, 'myuser')
-
-    const result = await promise
-    expect(result.behavior).toBe('allow')
-  })
-
   // ─── SDK Zod schema compliance: all allow results must include updatedInput ───
 
   it('resolvePermission(allow) includes updatedInput for SDK Zod compliance', async () => {
@@ -260,7 +243,7 @@ describe('PermissionHandler', () => {
     }
   })
 
-  it('resolveQuestion includes updatedInput with answers', async () => {
+  it('answer keeps the original questions', async () => {
     const handler = new PermissionHandler()
     const events: unknown[] = []
     const emit = (e: unknown) => {
@@ -268,9 +251,12 @@ describe('PermissionHandler', () => {
     }
     const signal = new AbortController().signal
 
+    const input = {
+      questions: [{ question: 'Color?', header: 'H', options: [], multiSelect: false }],
+    }
     const promise = handler.handleCanUseTool(
       'AskUserQuestion',
-      { questions: [{ question: 'Color?', header: 'H', options: [], multiSelect: false }] },
+      input,
       { signal, toolUseID: 'tu_zod_4' },
       emit,
     )
@@ -281,33 +267,26 @@ describe('PermissionHandler', () => {
     const result = await promise
     expect(result.behavior).toBe('allow')
     if (result.behavior === 'allow') {
-      expect(result.updatedInput).toEqual({ answers: { 'Color?': 'Blue' } })
+      expect(result.updatedInput).toEqual({ ...input, answers: { 'Color?': 'Blue' } })
     }
   })
 
-  it('resolveElicitation includes updatedInput with response', async () => {
+  it('resolveElicitation answers the field the MCP server asked for', async () => {
     const handler = new PermissionHandler()
     const events: unknown[] = []
     const emit = (e: unknown) => {
       events.push(e)
     }
-    const signal = new AbortController().signal
 
-    const promise = handler.handleCanUseTool(
-      'mcp__test__prompt',
-      { prompt: 'Enter name:' },
-      { signal, toolUseID: 'tu_zod_5' },
-      emit,
-    )
+    const promise = handler.handleElicitation(nameRequest, new AbortController().signal, emit)
 
-    const requestId = (events[0] as Record<string, string>).requestId
-    handler.resolveElicitation(requestId, 'Alice')
+    expect(events).toHaveLength(1)
+    const ev = events[0] as Record<string, string>
+    expect(ev.type).toBe('elicitation')
+    expect(ev.prompt).toBe('Enter name:')
+    handler.resolveElicitation(ev.requestId, 'Alice')
 
-    const result = await promise
-    expect(result.behavior).toBe('allow')
-    if (result.behavior === 'allow') {
-      expect(result.updatedInput).toEqual({ response: 'Alice' })
-    }
+    expect(await promise).toEqual({ action: 'accept', content: { name: 'Alice' } })
   })
 
   it('timeout includes message for SDK Zod compliance', async () => {
@@ -416,7 +395,7 @@ describe('PermissionHandler', () => {
     )
     const questionPromise = handler.handleCanUseTool(
       'AskUserQuestion',
-      { questions: [{ question: 'Q', header: 'H', options: [], multiSelect: false }] },
+      questionInput,
       { signal, toolUseID: '2' },
       emit,
     )
@@ -426,12 +405,7 @@ describe('PermissionHandler', () => {
       { signal, toolUseID: '3' },
       emit,
     )
-    const elicitPromise = handler.handleCanUseTool(
-      'mcp__test__elicit',
-      { prompt: 'Enter:' },
-      { signal, toolUseID: '4' },
-      emit,
-    )
+    const elicitPromise = handler.handleElicitation(nameRequest, signal, emit)
 
     handler.drainAll()
 
@@ -446,17 +420,17 @@ describe('PermissionHandler', () => {
     expect(perm.behavior).toBe('deny')
     if (perm.behavior === 'deny') expect(typeof perm.message).toBe('string')
 
-    // Question: allow with updatedInput
+    // Question: allow with the original input and no answers
     expect(question.behavior).toBe('allow')
-    if (question.behavior === 'allow') expect(question.updatedInput).toBeDefined()
+    if (question.behavior === 'allow')
+      expect(question.updatedInput).toEqual({ ...questionInput, answers: {} })
 
     // Plan: deny with message
     expect(plan.behavior).toBe('deny')
     if (plan.behavior === 'deny') expect(typeof plan.message).toBe('string')
 
-    // Elicitation: allow with updatedInput
-    expect(elicit.behavior).toBe('allow')
-    if (elicit.behavior === 'allow') expect(elicit.updatedInput).toBeDefined()
+    // Elicitation: cancel
+    expect(elicit).toEqual({ action: 'cancel' })
   })
 
   it('drainInteractive produces valid shapes', async () => {
@@ -466,7 +440,7 @@ describe('PermissionHandler', () => {
 
     const questionPromise = handler.handleCanUseTool(
       'AskUserQuestion',
-      { questions: [{ question: 'Q', header: 'H', options: [], multiSelect: false }] },
+      questionInput,
       { signal, toolUseID: '5' },
       emit,
     )
@@ -476,12 +450,7 @@ describe('PermissionHandler', () => {
       { signal, toolUseID: '6' },
       emit,
     )
-    const elicitPromise = handler.handleCanUseTool(
-      'mcp__test__elicit2',
-      { prompt: 'Name?' },
-      { signal, toolUseID: '7' },
-      emit,
-    )
+    const elicitPromise = handler.handleElicitation(nameRequest, signal, emit)
 
     handler.drainInteractive()
 
@@ -492,37 +461,35 @@ describe('PermissionHandler', () => {
     ])
 
     expect(question.behavior).toBe('allow')
-    if (question.behavior === 'allow') expect(question.updatedInput).toBeDefined()
+    if (question.behavior === 'allow')
+      expect(question.updatedInput).toEqual({ ...questionInput, answers: {} })
 
     expect(plan.behavior).toBe('deny')
     if (plan.behavior === 'deny') expect(typeof plan.message).toBe('string')
 
-    expect(elicit.behavior).toBe('allow')
-    if (elicit.behavior === 'allow') expect(elicit.updatedInput).toBeDefined()
+    expect(elicit).toEqual({ action: 'cancel' })
   })
 
-  it('does NOT route standard tools with prompt field to elicitation (heuristic boundary)', async () => {
+  it('web fetch asks for permission', async () => {
     const handler = new PermissionHandler()
     const events: unknown[] = []
     const emit = (e: unknown) => {
       events.push(e)
     }
+    const input = { url: 'https://example.com', prompt: 'Summarize the page' }
 
-    // Bash with a 'prompt' field in input should still go to permission_request, not elicitation
-    const signal = new AbortController().signal
     const promise = handler.handleCanUseTool(
-      'Bash',
-      { command: 'echo hi', prompt: 'some prompt string' },
-      { signal, toolUseID: 'tu_bash_prompt' },
+      'WebFetch',
+      input,
+      { signal: new AbortController().signal, toolUseID: 'tu_fetch' },
       emit,
     )
 
     expect(events).toHaveLength(1)
-    expect((events[0] as Record<string, unknown>).type).toBe('permission_request')
+    const ev = events[0] as Record<string, string>
+    expect(ev.type).toBe('permission_request')
 
-    const requestId = (events[0] as Record<string, string>).requestId
-    handler.resolvePermission(requestId, true)
-    const result = await promise
-    expect(result.behavior).toBe('allow')
+    handler.resolvePermission(ev.requestId, true)
+    expect(await promise).toMatchObject({ behavior: 'allow', updatedInput: input })
   })
 })
