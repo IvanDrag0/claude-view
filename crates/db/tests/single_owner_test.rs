@@ -320,3 +320,95 @@ async fn workflow_agents_are_counted() {
         "{cost} is not 3 x {one_cost}"
     );
 }
+
+#[tokio::test]
+async fn haiku_long_prompt_costs_the_higher_rate() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::new_in_memory().await.unwrap();
+    let haiku = |id: &str, input| request(id, input, "Read").replace(MODEL, "claude-haiku-5-5");
+    write_session(tmp.path(), "one-long", &haiku("1", 200_000));
+    let short = haiku("2", 100_000) + &haiku("3", 100_000);
+    write_session(tmp.path(), "two-short", &short);
+
+    run_scan(tmp.path(), &db).await;
+
+    let costs: Vec<(String, f64, f64)> = sqlx::query_as(
+        "SELECT session_id, ROUND(total_cost_usd, 9), ROUND(input_cost_usd, 9)
+         FROM session_stats JOIN session_usage USING (session_id) ORDER BY session_id",
+    )
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        costs,
+        [
+            ("one-long".to_string(), 0.10, 0.10),
+            ("two-short".to_string(), 0.02, 0.02)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn usage_rows_add_up_to_the_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::new_in_memory().await.unwrap();
+    let with_cache = |line: String| {
+        line.replace(
+            r#""output_tokens":0"#,
+            r#""output_tokens":50,"cache_read_input_tokens":5000,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200}"#,
+        )
+    };
+    let edit = request("1", 100, "Edit").replace(
+        r#""file_path""#,
+        r#""old_string":"a","new_string":"b\nc","file_path""#,
+    );
+    let parent = write_session(tmp.path(), "sess-1", &with_cache(edit));
+    let agents = parent.with_extension("").join("subagents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let agent = request_on("2026-04-19", "a", 1000, "Read").replace(MODEL, "claude-sonnet-4-6");
+    std::fs::write(agents.join("agent-a.jsonl"), with_cache(agent)).unwrap();
+    run_scan(tmp.path(), &db).await;
+    append(&parent, &request("2", 10, "Bash"));
+    assert!(reindex_session_file(&db, &parent).await.unwrap());
+
+    // Tokens, changed lines and the cost in billionths of a dollar.
+    type Sums = (i64, i64, i64, i64, i64, i64, i64);
+    let session: Sums = sqlx::query_as(
+        "SELECT total_input_tokens, total_output_tokens, cache_read_tokens, cache_creation_tokens,
+                ai_lines_added, ai_lines_removed, CAST(ROUND(total_cost_usd * 1e9) AS INTEGER)
+         FROM session_stats",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    let usage: Sums = sqlx::query_as(
+        "SELECT SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens),
+                SUM(cache_creation_tokens), SUM(ai_lines_added), SUM(ai_lines_removed),
+                CAST(ROUND(1e9 * SUM(input_cost_usd + output_cost_usd + cache_read_cost_usd
+                                     + cache_creation_cost_usd)) AS INTEGER)
+         FROM session_usage",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(usage, session);
+    // 6,925,000 for the session itself and 6,825,000 for its agent.
+    assert_eq!(usage, (1110, 100, 10_000, 600, 2, 1, 13_750_000));
+
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT datetime(usage_at, 'unixepoch'), model_id, input_tokens
+         FROM session_usage ORDER BY 1, 2",
+    )
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    let row = |at: &str, model: &str, input| (at.to_string(), model.to_string(), input);
+    assert_eq!(
+        rows,
+        [
+            row("2026-04-18 10:30:00", "", 0),
+            row("2026-04-18 10:30:00", MODEL, 110),
+            row("2026-04-19 10:30:00", "claude-sonnet-4-6", 1000),
+        ]
+    );
+}

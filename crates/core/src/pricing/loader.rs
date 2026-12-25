@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use super::types::ModelPricing;
+use super::types::{LongPromptPricing, ModelPricing};
 
 const PRICING_JSON: &str = include_str!("../../../../data/anthropic-pricing.json");
 const PER_MTOK: f64 = 1_000_000.0;
@@ -24,6 +24,13 @@ struct JsonModel {
     cache_write_1hr: f64,
     cache_read: f64,
     long_context_pricing: Option<LongContextPricing>,
+    long_prompt_pricing: Option<JsonLongPrompt>,
+}
+
+#[derive(serde::Deserialize)]
+struct JsonLongPrompt {
+    threshold: u64,
+    rates: Box<JsonModel>,
 }
 
 #[derive(serde::Deserialize)]
@@ -91,6 +98,10 @@ fn convert_model(jm: &JsonModel) -> ModelPricing {
         cache_creation_cost_per_token_above_200k: above_cache_create,
         cache_read_cost_per_token_above_200k: above_cache_read,
         cache_creation_cost_per_token_1hr: cache_1hr,
+        long_prompt: jm.long_prompt_pricing.as_ref().map(|lp| LongPromptPricing {
+            threshold: lp.threshold,
+            rates: Box::new(convert_model(&lp.rates)),
+        }),
     }
 }
 

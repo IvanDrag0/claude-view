@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use super::lookup::lookup_pricing;
 use super::types::{CostBreakdown, ModelPricing, TokenBreakdown, TokenUsage};
 
-/// Calculate cost for a token snapshot using model-specific pricing.
+/// Calculate cost for one API request using model-specific pricing. Do not pass summed
+/// requests: the length of the prompt can change the rates.
 ///
 /// If `model` is `None` or not found, USD is left at zero and tokens are
 /// recorded as unpriced (never converted using synthetic fallback rates).
@@ -12,7 +13,15 @@ pub fn calculate_cost(
     model: Option<&str>,
     pricing: &HashMap<String, ModelPricing>,
 ) -> CostBreakdown {
-    let model_pricing = model.and_then(|m| lookup_pricing(m, pricing));
+    let prompt_tokens =
+        tokens.input_tokens + tokens.cache_read_tokens + tokens.cache_creation_tokens;
+    let model_pricing =
+        model
+            .and_then(|m| lookup_pricing(m, pricing))
+            .map(|mp| match &mp.long_prompt {
+                Some(long) if prompt_tokens > long.threshold => &*long.rates,
+                _ => mp,
+            });
 
     match model_pricing {
         Some(mp) => {

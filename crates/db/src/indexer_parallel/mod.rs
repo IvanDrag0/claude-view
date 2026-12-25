@@ -14,6 +14,7 @@ pub(crate) mod serde_types;
 #[cfg(test)]
 mod tests;
 pub(crate) mod types;
+mod usage;
 
 // Re-export all public items to preserve the original module API.
 pub use backup::ingest_backup_sessions;

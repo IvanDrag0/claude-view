@@ -10,10 +10,11 @@ use crate::Database;
 
 use super::super::cost::per_model_tokens;
 use super::super::types::ScannedSession;
+use super::super::usage::replace_usage;
 
 /// Write parsed sessions to SQLite in chunked transactions of 200.
 ///
-/// Writes session upserts, breakdowns, topology, hook events, and the rollup
+/// Writes session upserts, breakdowns, usage rows, topology, hook events, and the rollup
 /// rows each session counts in.
 /// Fires `on_file_done` after each chunk is committed.
 /// Returns the number of sessions written.
@@ -147,6 +148,10 @@ async fn write_single_session(
             session.parsed.id, e
         )
     })?;
+
+    replace_usage(tx, &session.parsed.id, &scanned.usage)
+        .await
+        .map_err(|e| format!("Failed to store usage for {}: {}", session.parsed.id, e))?;
 
     if session.cwd.is_some() {
         sqlx::query(

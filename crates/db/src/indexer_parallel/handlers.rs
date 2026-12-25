@@ -484,12 +484,12 @@ pub(crate) fn handle_assistant_value(
                             }
                         }
 
-                        let ts = value.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);
                         raw_invocations.push(RawInvocation {
                             name: name.to_string(),
                             input: input.cloned(),
                             byte_offset,
-                            timestamp: ts,
+                            timestamp: super::helpers::extract_timestamp_from_value(value)
+                                .unwrap_or(0),
                         });
                     }
                     "thinking" => {
