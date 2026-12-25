@@ -30,10 +30,8 @@ mod tests {
         (status, String::from_utf8(body.to_vec()).unwrap())
     }
 
-    /// Upsert a session_stats row with `per_model_tokens_json` populated from a
-    /// single (model_id, input, output, cache_read, cache_creation) tuple —
-    /// the CQRS replacement for seeding `turns` rows in these tests.
-    async fn upsert_session_stats_with_per_model(
+    /// Give a stored session the usage of one model.
+    async fn set_model_usage(
         db: &Database,
         session_id: &str,
         last_message_at: i64,
@@ -55,20 +53,23 @@ mod tests {
         db.pool()
             .execute(
                 sqlx::query(
-                    r#"INSERT INTO session_stats (
-                           session_id, source_content_hash, source_size,
-                           parser_version, stats_version, indexed_at,
-                           last_message_at, per_model_tokens_json
-                       ) VALUES (?, ?, 0, 1, 1, 0, ?, ?)
-                       ON CONFLICT(session_id) DO UPDATE SET
-                           last_message_at = excluded.last_message_at,
-                           per_model_tokens_json = excluded.per_model_tokens_json"#,
+                    r#"UPDATE session_stats
+                       SET last_message_at = ?2, per_model_tokens_json = ?3,
+                           total_input_tokens = ?4, total_output_tokens = ?5,
+                           cache_read_tokens = ?6, cache_creation_tokens = ?7
+                       WHERE session_id = ?1"#,
                 )
                 .bind(session_id)
-                .bind(vec![0x01u8])
                 .bind(last_message_at)
-                .bind(json),
+                .bind(json)
+                .bind(input_tokens as i64)
+                .bind(output_tokens as i64)
+                .bind(cache_read_tokens as i64)
+                .bind(cache_creation_tokens as i64),
             )
+            .await
+            .unwrap();
+        claude_view_db::indexer_parallel::fill_missing_usage(db)
             .await
             .unwrap();
     }
@@ -713,8 +714,7 @@ mod tests {
             .unwrap();
 
         // Unknown model exists in DB but has no pricing entry.
-        // Ground-truth model rollups live in session_stats.per_model_tokens_json.
-        upsert_session_stats_with_per_model(
+        set_model_usage(
             &db,
             "sess-aigen-unpriced",
             now - 60,
@@ -891,8 +891,7 @@ mod tests {
             .await
             .unwrap();
 
-        // Ground-truth model rollups live in session_stats.per_model_tokens_json.
-        upsert_session_stats_with_per_model(
+        set_model_usage(
             &db,
             "sess-ai-1",
             now - 86400,

@@ -17,7 +17,7 @@ use ts_rs::TS;
 use crate::error::ApiResult;
 use crate::state::AppState;
 
-use super::sessions::enrichment::fetch_enrichments;
+use super::sessions::enrichment::{apply_stored_usage, fetch_enrichments};
 use super::sessions::helpers::build_session_info;
 
 /// GET /api/projects — list all projects backed by the in-memory catalog.
@@ -143,10 +143,11 @@ pub async fn list_project_sessions(
     };
 
     // Phase 3 PR 3.2: the hot path is a single SELECT over session_stats
-    // with all columns. Each row produces a SessionInfo with zero JSONL
-    // I/O. Legacy path (env-var flip or DB failure) still parses JSONL
-    // per session via the catalog + session_stats::extract_stats pair.
-    let pricing = &state.pricing;
+    // with all columns. Each row produces a SessionInfo without reading its
+    // JSONL. Statistics outlive a deleted transcript, but such a session
+    // cannot be opened, so it is left out. Legacy path (DB failure) still
+    // parses JSONL per session via the catalog + session_stats::extract_stats
+    // pair.
     let mut all_sessions: Vec<SessionInfo> = match state
         .session_catalog_adapter
         .list_full(&cat_filter, cat_sort, usize::MAX)
@@ -156,8 +157,11 @@ pub async fn list_project_sessions(
             .iter()
             .filter_map(|row| {
                 let cat_row = crate::session_catalog_adapter::full_row_to_catalog_row(row)?;
+                if !cat_row.file_path.exists() {
+                    return None;
+                }
                 let db_stats: claude_view_core::session_stats::SessionStats = row.into();
-                Some(build_session_info(&cat_row, &db_stats, pricing))
+                Some(build_session_info(&cat_row, &db_stats))
             })
             .collect(),
         Err(_) => {
@@ -171,17 +175,18 @@ pub async fn list_project_sessions(
                 .filter_map(|row| {
                     session_stats::extract_stats(&row.file_path, row.is_compressed)
                         .ok()
-                        .map(|stats| build_session_info(row, &stats, pricing))
+                        .map(|stats| build_session_info(row, &stats))
                 })
                 .collect()
         }
     };
 
-    // Layer DB-only fields (archived, commits, skills, reedit) so the caller
+    // Layer DB-only fields (archived, commits, skills, reedit, usage) so the caller
     // can filter/display them. Cheap: one query regardless of result size.
     let ids: Vec<String> = all_sessions.iter().map(|s| s.id.clone()).collect();
     let enrichment_map = fetch_enrichments(&state.db, &ids).await?;
     for info in &mut all_sessions {
+        apply_stored_usage(info, enrichment_map.get(&info.id));
         if let Some(enr) = enrichment_map.get(&info.id) {
             info.skills_used = enr.skills_used.clone();
             info.commit_count = enr.commit_count as u32;
@@ -324,6 +329,44 @@ mod tests {
         assert_eq!(parsed[1].last_activity_at, Some(1_700_000_000));
     }
 
+    /// Store a session of `proj-branch` with a transcript in `dir`.
+    async fn seed_session(db: &Database, dir: &FsPath, id: &str, branch: Option<&str>) {
+        let file = dir.join(format!("{id}.jsonl"));
+        std::fs::write(&file, "").unwrap();
+        sqlx::query(
+            r#"INSERT INTO session_stats (
+                   session_id, source_content_hash, source_size,
+                   parser_version, stats_version, indexed_at,
+                   last_message_at,
+                   project_id, file_path, is_compressed, source_mtime,
+                   git_branch
+               ) VALUES (?, X'00', 1, 1, 1, 1, 1800000000, 'proj-branch', ?, 0, 1800000000, ?)"#,
+        )
+        .bind(id)
+        .bind(file.to_string_lossy())
+        .bind(branch)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn project_sessions_leave_out_deleted_transcripts() {
+        let db = Database::new_in_memory().await.unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        seed_session(&db, tmp.path(), "s-kept", None).await;
+        seed_session(&db, tmp.path(), "s-gone", None).await;
+        std::fs::remove_file(tmp.path().join("s-gone.jsonl")).unwrap();
+
+        let app = crate::create_app(db);
+        let (status, body) = do_get(app, "/api/projects/proj-branch/sessions").await;
+        assert_eq!(status, StatusCode::OK);
+        let page: SessionsPage = serde_json::from_str(&body).unwrap();
+        let ids: Vec<&str> = page.sessions.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["s-kept"]);
+        assert_eq!(page.total, 1);
+    }
+
     /// Regression: the `branch` query param on the per-project sessions
     /// endpoint must actually filter (it was a declared-but-ignored no-op).
     /// Seeds three sessions in one project — two on named branches, one with
@@ -331,41 +374,11 @@ mod tests {
     #[tokio::test]
     async fn list_project_sessions_honors_branch_param() {
         let db = Database::new_in_memory().await.unwrap();
-
-        // (session_id, branch). branch=None seeds a NULL git_branch row.
-        for (idx, (sid, branch)) in [
-            ("s-main", Some("main")),
-            ("s-feat", Some("feature/x")),
-            ("s-none", None),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            sqlx::query(
-                r#"INSERT INTO session_stats (
-                       session_id, source_content_hash, source_size,
-                       parser_version, stats_version, indexed_at,
-                       last_message_at,
-                       project_id, file_path, is_compressed, source_mtime,
-                       git_branch
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
-            )
-            .bind(sid)
-            .bind(vec![idx as u8])
-            .bind(1_i64)
-            .bind(1_i64)
-            .bind(1_i64)
-            .bind(1_i64)
-            .bind(1_800_000_000_i64 + idx as i64)
-            .bind("proj-branch")
-            .bind(format!("/tmp/proj-branch/{sid}.jsonl"))
-            .bind(0_i64)
-            .bind(1_800_000_000_i64)
-            .bind(branch)
-            .execute(db.pool())
-            .await
-            .unwrap();
-        }
+        let tmp = tempfile::tempdir().unwrap();
+        // branch=None seeds a NULL git_branch row.
+        seed_session(&db, tmp.path(), "s-main", Some("main")).await;
+        seed_session(&db, tmp.path(), "s-feat", Some("feature/x")).await;
+        seed_session(&db, tmp.path(), "s-none", None).await;
 
         let app = crate::create_app(db);
 

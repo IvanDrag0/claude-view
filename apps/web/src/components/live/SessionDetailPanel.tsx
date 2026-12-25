@@ -373,14 +373,12 @@ export function SessionDetailPanel({
       : data.status === 'paused'
         ? 'text-amber-600 dark:text-amber-400'
         : 'text-gray-500 dark:text-gray-400'
-  // Canonical display rule:
-  // - If rich/live-calculated cost exists, use it (matches live parser math).
-  // - Fall back to DB total_cost_usd only when rich data is unavailable.
+  // The stored cost is the one every page shows. A session that is not stored yet
+  // has only the live sum.
   const dbCostUsd = data.historyExtras?.sessionInfo?.totalCostUsd
   const subAgentCostUsd = data.subAgents?.reduce((s, a) => s + (a.costUsd ?? 0), 0) ?? 0
   const sidechainCostUsd = sidechainsData?.reduce((s, sc) => s + (sc.costUsd ?? 0), 0) ?? 0
-  const calculatedCostUsd = data.cost.totalUsd + subAgentCostUsd + sidechainCostUsd
-  const totalCostUsd = calculatedCostUsd > 0 ? calculatedCostUsd : (dbCostUsd ?? 0)
+  const totalCostUsd = dbCostUsd ?? data.cost.totalUsd + subAgentCostUsd + sidechainCostUsd
   const totalCostLabel = hasUnavailableCost(totalCostUsd, data.cost, data.tokens.totalTokens)
     ? 'Unavailable'
     : formatCostUsd(totalCostUsd)

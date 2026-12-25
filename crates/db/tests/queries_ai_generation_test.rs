@@ -1,14 +1,13 @@
 #![allow(deprecated)]
 //! Integration tests for Database AI generation stats query methods.
 //!
-//! Per-model token breakdown is sourced from `session_stats.per_model_tokens_json`
-//! (the wide-row CQRS replacement for the retired `turns` table).
+//! Tokens per model come from `session_usage`.
 
+use claude_view_db::indexer_parallel::fill_missing_usage;
 use claude_view_db::Database;
 use sqlx::Executor;
 
-/// Insert a minimal `session_stats` row so the ai-generation per-model aggregation
-/// finds the session and its `per_model_tokens_json` blob.
+/// Give a stored session its tokens per model.
 async fn seed_session_stats_with_per_model(
     db: &Database,
     session_id: &str,
@@ -112,7 +111,6 @@ async fn test_get_ai_generation_stats() {
         .await
         .unwrap();
 
-    // Ground-truth model usage is sourced from session_stats.per_model_tokens_json.
     seed_session_stats_with_per_model(
         &db,
         "ai-gen-1",
@@ -131,6 +129,8 @@ async fn test_get_ai_generation_stats() {
         r#"{"claude-sonnet-4-20250514":{"inputTokens":1000,"outputTokens":500,"cacheReadTokens":0,"cacheCreationTokens":0,"cacheCreation5mTokens":0,"cacheCreation1hrTokens":0,"totalTokens":1500}}"#,
     )
     .await;
+
+    fill_missing_usage(&db).await.unwrap();
 
     // Test all-time (no range filter)
     let stats = db

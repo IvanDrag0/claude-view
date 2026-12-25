@@ -446,9 +446,9 @@ mod tests {
             cache_creation_tokens: 0,
             reedit_rate: Some(0.15),
             cost_per_line: Some(0.003),
+            cost_usd: None,
             insight: "Low re-edit rate".to_string(),
         };
-
         let json = serde_json::to_string(&stats).unwrap();
         assert!(json.contains("\"model\":\"claude-sonnet\""));
         assert!(json.contains("\"reeditRate\":0.15"));

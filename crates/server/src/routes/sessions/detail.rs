@@ -9,7 +9,7 @@ use claude_view_core::{session_stats, task_files, todo_extract};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-use super::enrichment::fetch_enrichments;
+use super::enrichment::{apply_stored_usage, fetch_enrichments};
 use super::helpers::build_session_info;
 use super::types::{CommitWithTier, DerivedMetrics, SessionDetail};
 
@@ -75,7 +75,8 @@ pub async fn get_session_detail(
 
     // Build the base SessionInfo, then layer in the DB-sourced fields the
     // list path also applies.
-    let mut info = build_session_info(&row, &stats, &state.pricing);
+    let mut info = build_session_info(&row, &stats);
+    apply_stored_usage(&mut info, Some(&enrichment));
     info.skills_used = enrichment.skills_used.clone();
     info.commit_count = enrichment.commit_count as u32;
     info.reedited_files_count =

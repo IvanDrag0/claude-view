@@ -15,6 +15,8 @@ mod types;
 #[cfg(test)]
 mod tests_common;
 #[cfg(test)]
+mod tests_cost;
+#[cfg(test)]
 mod tests_detail;
 #[cfg(test)]
 mod tests_hooks;

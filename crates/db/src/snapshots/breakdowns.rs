@@ -13,8 +13,7 @@ use jiff::ZonedDateTime;
 impl Database {
     /// Get model breakdown statistics for a time range.
     ///
-    /// Token usage is aggregated from `session_stats.per_model_tokens_json`
-    /// (the CQRS Phase 6 replacement for joining `turns`). Session-level
+    /// Tokens and cost are summed from `session_usage`. Session-level
     /// editing metrics (lines, reedits, files edited) are attributed by
     /// `primary_model` to preserve existing line/re-edit summaries.
     pub async fn get_model_breakdown(
@@ -27,21 +26,42 @@ impl Database {
     ) -> DbResult<Vec<ModelStats>> {
         let (from, to) = self.date_range_from_time_range(range, from_date, to_date);
 
-        // Single fetch: all sessions in range with their per-model tokens
-        // JSON and the session-level editing columns we need. Aggregation
-        // happens in Rust — simpler than the former two-CTE SQL path.
         #[allow(clippy::type_complexity)]
-        let rows: Vec<(String, Option<String>, String, i64, i64, i64)> = sqlx::query_as(
+        let usage: Vec<(String, i64, i64, i64, i64, i64, Option<f64>)> = sqlx::query_as(
             r#"
             SELECT
-              s.id,
+              u.model_id,
+              COUNT(DISTINCT u.session_id),
+              SUM(u.input_tokens),
+              SUM(u.output_tokens),
+              SUM(u.cache_read_tokens),
+              SUM(u.cache_creation_tokens),
+              SUM(u.input_cost_usd + u.output_cost_usd + u.cache_read_cost_usd + u.cache_creation_cost_usd)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.model_id <> ''
+              AND date(s.last_message_at, 'unixepoch', 'localtime') >= ?1
+              AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
+              AND (?3 IS NULL OR s.project_id = ?3 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
+              AND (?4 IS NULL OR s.git_branch = ?4)
+            GROUP BY u.model_id
+            "#,
+        )
+        .bind(&from)
+        .bind(&to)
+        .bind(project_id)
+        .bind(branch)
+        .fetch_all(self.pool())
+        .await?;
+
+        let rows: Vec<(Option<String>, i64, i64, i64)> = sqlx::query_as(
+            r#"
+            SELECT
               s.primary_model,
-              ss.per_model_tokens_json,
               COALESCE(s.ai_lines_added + s.ai_lines_removed, 0) AS lines,
               COALESCE(s.reedited_files_count, 0) AS reedited,
               COALESCE(s.files_edited_count, 0) AS files_edited
             FROM valid_sessions s
-            JOIN session_stats ss ON ss.session_id = s.id
             WHERE date(s.last_message_at, 'unixepoch', 'localtime') >= ?1
               AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
               AND (?3 IS NULL OR s.project_id = ?3 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
@@ -62,6 +82,7 @@ impl Database {
             output_tokens: i64,
             cache_read_tokens: i64,
             cache_creation_tokens: i64,
+            cost_usd: Option<f64>,
             sessions_primary: i64,
             lines: i64,
             reedited: i64,
@@ -69,19 +90,27 @@ impl Database {
         }
 
         let mut by_model: HashMap<String, ModelAgg> = HashMap::new();
-        for (_id, primary_model, per_model_json, lines, reedited, files_edited) in rows {
-            let per_model: HashMap<String, claude_view_core::pricing::TokenUsage> =
-                serde_json::from_str(&per_model_json).unwrap_or_default();
-            for (model_id, usage) in &per_model {
-                let agg = by_model.entry(model_id.clone()).or_default();
-                agg.sessions_with_model += 1;
-                agg.input_tokens += usage.input_tokens as i64;
-                agg.output_tokens += usage.output_tokens as i64;
-                agg.cache_read_tokens += usage.cache_read_tokens as i64;
-                agg.cache_creation_tokens += usage.cache_creation_tokens as i64;
-            }
+        for (model, sessions, input, output, cache_read, cache_creation, cost_usd) in usage {
+            by_model.insert(
+                model,
+                ModelAgg {
+                    sessions_with_model: sessions,
+                    input_tokens: input,
+                    output_tokens: output,
+                    cache_read_tokens: cache_read,
+                    cache_creation_tokens: cache_creation,
+                    cost_usd,
+                    ..Default::default()
+                },
+            );
+        }
+        for (primary_model, lines, reedited, files_edited) in rows {
             if let Some(model) = primary_model {
-                let agg = by_model.entry(model).or_default();
+                // Without usage it costs nothing, which is not the same as no price.
+                let agg = by_model.entry(model).or_insert_with(|| ModelAgg {
+                    cost_usd: Some(0.0),
+                    ..Default::default()
+                });
                 agg.sessions_primary += 1;
                 agg.lines += lines;
                 agg.reedited += reedited;
@@ -124,6 +153,7 @@ impl Database {
                     cache_creation_tokens: agg.cache_creation_tokens,
                     reedit_rate,
                     cost_per_line: None,
+                    cost_usd: agg.cost_usd,
                     insight,
                 }
             })

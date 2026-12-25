@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::lookup::lookup_pricing;
-use super::types::{CostBreakdown, ModelPricing, TokenBreakdown, TokenUsage};
+use super::types::{CostBreakdown, ModelPricing, TokenUsage};
 
 /// Calculate cost for one API request using model-specific pricing. Do not pass summed
 /// requests: the length of the prompt can change the rates ([`calculate_cost_of_sum`]).
@@ -168,32 +168,6 @@ pub fn finalize_cost_breakdown(cost: &mut CostBreakdown, tokens: &TokenUsage) {
     } else {
         "computed_priced_tokens_full".to_string()
     };
-}
-
-/// Calculate cost in USD from a `TokenBreakdown` (historical queries).
-pub fn calculate_cost_usd(tokens: &TokenBreakdown, pricing: &ModelPricing) -> f64 {
-    let input_cost = tiered_cost(
-        tokens.input_tokens,
-        pricing.input_cost_per_token,
-        pricing.input_cost_per_token_above_200k,
-    );
-    let output_cost = tiered_cost(
-        tokens.output_tokens,
-        pricing.output_cost_per_token,
-        pricing.output_cost_per_token_above_200k,
-    );
-    let cache_create_cost = tiered_cost(
-        tokens.cache_creation_tokens,
-        pricing.cache_creation_cost_per_token,
-        pricing.cache_creation_cost_per_token_above_200k,
-    );
-    let cache_read_cost = tiered_cost(
-        tokens.cache_read_tokens,
-        pricing.cache_read_cost_per_token,
-        pricing.cache_read_cost_per_token_above_200k,
-    );
-
-    input_cost + output_cost + cache_create_cost + cache_read_cost
 }
 
 pub fn tiered_cost(tokens: i64, base_rate: f64, above_200k_rate: Option<f64>) -> f64 {

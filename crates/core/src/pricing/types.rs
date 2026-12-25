@@ -34,14 +34,6 @@ pub struct LongPromptPricing {
     pub rates: Box<ModelPricing>,
 }
 
-/// Token breakdown for cost calculation.
-pub struct TokenBreakdown {
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    pub cache_read_tokens: i64,
-    pub cache_creation_tokens: i64,
-}
-
 /// Accumulated token counts for a live session.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize, TS, utoipa::ToSchema)]
 #[cfg_attr(

@@ -12,16 +12,13 @@ mod lookup;
 mod types;
 
 pub use audit::scan_unpriced_models;
-pub use calculate::{
-    calculate_cost, calculate_cost_of_sum, calculate_cost_usd, finalize_cost_breakdown,
-};
+pub use calculate::{calculate_cost, calculate_cost_of_sum, finalize_cost_breakdown};
 pub use extract::extract_usage_tokens;
 pub use foreign::{cost_for_totals, lookup_foreign_pricing};
 pub use loader::load_pricing;
 pub use lookup::{lookup_pricing, resolve_model_alias};
 pub use types::{
-    CacheStatus, CostBreakdown, LongPromptPricing, ModelPricing, PricingTable, TokenBreakdown,
-    TokenUsage,
+    CacheStatus, CostBreakdown, LongPromptPricing, ModelPricing, PricingTable, TokenUsage,
 };
 
 /// Version of the pricing computation pipeline.
