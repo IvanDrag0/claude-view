@@ -18,7 +18,7 @@ async fn seed_session_and_stats(db: &Database, sid: &str) {
             total_input_tokens, total_output_tokens, user_prompt_count,
             duration_seconds, last_message_at, project_id, file_path, is_sidechain)
          VALUES (?1, X'00', 0, 1, 1, 0,
-                 100, 200, 5, 60, 1700000000000, 'p1', ?2, 0)",
+                 100, 200, 5, 60, 1700000000, 'p1', ?2, 0)",
     )
     .bind(sid)
     .bind(format!("/tmp/{sid}.jsonl"))

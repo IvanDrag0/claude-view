@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::stage_c::drainer::drain_all_tx;
+use crate::stage_c::{apply_contribution, read_contribution, StageCError};
 use crate::Database;
 
 use super::super::cost::per_model_tokens;
@@ -11,7 +13,8 @@ use super::super::types::ScannedSession;
 
 /// Write parsed sessions to SQLite in chunked transactions of 200.
 ///
-/// Writes session upserts, breakdowns, topology, and hook events.
+/// Writes session upserts, breakdowns, topology, hook events, and the rollup
+/// rows each session counts in.
 /// Fires `on_file_done` after each chunk is committed.
 /// Returns the number of sessions written.
 #[tracing::instrument(skip_all)]
@@ -29,7 +32,7 @@ where
     for chunk in indexed_sessions.chunks(200) {
         let mut tx = db
             .pool()
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| format!("Failed to begin write transaction: {}", e))?;
 
@@ -37,6 +40,10 @@ where
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("Failed to set busy_timeout: {}", e))?;
+
+        drain_all_tx(&mut tx)
+            .await
+            .map_err(|e| format!("Failed to apply pending flag changes: {}", e))?;
 
         // Dedup and UPSERT models FIRST -- turns.model_id has FK to models.id
         let mut chunk_models: HashMap<String, ()> = HashMap::new();
@@ -78,6 +85,26 @@ async fn write_single_session(
     scanned: &ScannedSession,
 ) -> Result<(), String> {
     let session = &scanned.session;
+    let rollup_error =
+        |e: StageCError| format!("Failed to update rollups for {}: {}", session.parsed.id, e);
+
+    // Archived after the scan read its state: like every archived session, it is not
+    // read again, and the rollups do not count it.
+    let archived: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM session_flags \
+         WHERE session_id = ?1 AND archived_at IS NOT NULL)",
+    )
+    .bind(&session.parsed.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| format!("Failed to read flags of {}: {}", session.parsed.id, e))?;
+    if archived {
+        return Ok(());
+    }
+
+    let before = read_contribution(tx, &session.parsed.id)
+        .await
+        .map_err(rollup_error)?;
 
     crate::queries::sessions::execute_upsert_session_stats_from_parsed(&mut **tx, &session.parsed)
         .await
@@ -165,6 +192,19 @@ async fn write_single_session(
                     session.parsed.id, e
                 )
             })?;
+    }
+
+    let after = read_contribution(tx, &session.parsed.id)
+        .await
+        .map_err(rollup_error)?;
+    if before != after {
+        for (contribution, sign) in [(before, -1), (after, 1)] {
+            if let Some(contribution) = contribution {
+                apply_contribution(tx, &contribution, sign)
+                    .await
+                    .map_err(rollup_error)?;
+            }
+        }
     }
 
     Ok(())

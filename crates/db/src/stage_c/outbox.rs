@@ -40,10 +40,13 @@ pub(crate) struct PendingOutboxRow {
 }
 
 /// Select up to `limit` pending outbox rows ordered by seq ASC.
-pub(crate) async fn select_pending(
-    pool: &sqlx::SqlitePool,
+pub(crate) async fn select_pending<'e, E>(
+    executor: E,
     limit: i64,
-) -> DbResult<Vec<PendingOutboxRow>> {
+) -> Result<Vec<PendingOutboxRow>, sqlx::Error>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT seq, payload_json FROM stage_c_outbox
          WHERE applied_at IS NULL
@@ -51,7 +54,7 @@ pub(crate) async fn select_pending(
          LIMIT ?1",
     )
     .bind(limit)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
     Ok(rows
         .into_iter()
@@ -60,12 +63,12 @@ pub(crate) async fn select_pending(
 }
 
 /// Mark a set of outbox rows applied, in a single UPDATE statement.
-/// Called by the drainer AFTER its compensating rollup writes commit.
+/// Runs in the transaction of the compensating rollup writes.
 pub(crate) async fn mark_applied(
-    pool: &sqlx::SqlitePool,
+    conn: &mut sqlx::SqliteConnection,
     seqs: &[i64],
     at_ms: i64,
-) -> DbResult<()> {
+) -> Result<(), sqlx::Error> {
     if seqs.is_empty() {
         return Ok(());
     }
@@ -80,6 +83,6 @@ pub(crate) async fn mark_applied(
     for s in seqs {
         q = q.bind(s);
     }
-    q.execute(pool).await?;
+    q.execute(conn).await?;
     Ok(())
 }
