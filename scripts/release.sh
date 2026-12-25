@@ -5,7 +5,8 @@ set -euo pipefail
 # Default: patch (0.1.0 → 0.1.1)
 
 BUMP="${1:-patch}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# In Git Bash, `pwd -W` prints the Windows path that the `node -e` calls below can open.
+ROOT="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 
 cd "$ROOT/npx-cli"
 
@@ -24,7 +25,7 @@ node -e "
 "
 
 # Bump ALL workspace package.json files that have a "version" field.
-# Excludes: node_modules, .git, .tmp, .worktrees, apps/landing (separate release track).
+# Excludes: node_modules, .git, .tmp, worktrees, apps/landing (separate release track).
 BUMPED_PKGS=()
 while IFS= read -r pkg; do
   # Skip files without a top-level "version" field
@@ -47,6 +48,7 @@ done < <(find "$ROOT" -name package.json \
   -not -path '*/.git/*' \
   -not -path '*/.tmp/*' \
   -not -path '*/.worktrees/*' \
+  -not -path "$ROOT/.claude/worktrees/*" \
   -not -path '*/apps/landing/*' \
   | sort)
 
@@ -122,4 +124,5 @@ echo "Bumped ${#BUMPED_PKGS[@]} files to v${VERSION}:"
 printf '  %s\n' "${BUMPED_PKGS[@]}"
 echo ""
 echo "Tagged v${VERSION}. Next steps:"
-echo "  git push origin main --tags    # triggers CI build + auto npm publish"
+echo "  git push origin main --tags    # triggers the release build"
+echo "The npm publish runs only when the repository variable NPM_PUBLISH is 'true'."
