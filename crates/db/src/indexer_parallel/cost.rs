@@ -31,7 +31,8 @@ pub(crate) fn normalize_model_id(model_id: &str) -> String {
     }
 }
 
-/// Compute the primary model for a session: the model_id with the most turns.
+/// Compute the primary model for a session: the model_id with the most turns,
+/// the alphabetically first one on a tie.
 pub(crate) fn compute_primary_model(turns: &[claude_view_core::RawTurn]) -> Option<String> {
     if turns.is_empty() {
         return None;
@@ -42,8 +43,23 @@ pub(crate) fn compute_primary_model(turns: &[claude_view_core::RawTurn]) -> Opti
     }
     counts
         .into_iter()
-        .max_by_key(|&(_, count)| count)
+        .max_by(|(am, ac), (bm, bc)| ac.cmp(bc).then_with(|| bm.cmp(am)))
         .map(|(model, _)| model.to_string())
+}
+
+/// Sum token usage per model over all turns.
+pub(crate) fn per_model_tokens(turns: &[claude_view_core::RawTurn]) -> HashMap<&str, TokenUsage> {
+    let mut models: HashMap<&str, TokenUsage> = HashMap::new();
+    for turn in turns {
+        let usage = models.entry(&turn.model_id).or_default();
+        usage.input_tokens += turn.input_tokens.unwrap_or(0);
+        usage.output_tokens += turn.output_tokens.unwrap_or(0);
+        usage.cache_read_tokens += turn.cache_read_tokens.unwrap_or(0);
+        usage.cache_creation_tokens += turn.cache_creation_tokens.unwrap_or(0);
+        usage.cache_creation_5m_tokens += turn.cache_creation_5m_tokens.unwrap_or(0);
+        usage.cache_creation_1hr_tokens += turn.cache_creation_1hr_tokens.unwrap_or(0);
+    }
+    models
 }
 
 /// Compute total cost by summing per-turn costs (each turn = one API call).

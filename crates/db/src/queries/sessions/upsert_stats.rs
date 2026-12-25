@@ -13,18 +13,10 @@ use crate::indexer_parallel::ParsedSession;
 /// (which the parser already populates in full), so this writer needs no new
 /// parser work — only a matching SQL statement.
 ///
-/// Coexistence contract with [`crate::indexer_v2::writer::upsert_session_stats`]:
-/// - This writer owns the 47 Phase 7.h columns (project_display_name, summary,
-///   tool_counts_*, files_touched, turn_duration_*, compaction/hook/mcp progress
-///   counters, loc fields, task-time fields, slug/entrypoint/git_root, etc.) and
-///   the common fields the parser can populate (tokens, counts, timestamps,
-///   git_branch, primary_model).
-/// - The StatsDelta writer owns `source_content_hash`, `source_inode`,
-///   `source_mid_hash`, `line_count`, `cache_creation_5m_tokens`,
-///   `cache_creation_1hr_tokens`, `per_model_tokens_json`, `invocation_counts`.
-///   When writing via this function we leave them as DEFAULT / NULL in the
-///   INSERT and DO NOT overwrite them in the ON CONFLICT clause, so whichever
-///   writer got there first wins for those columns.
+/// The breakdown columns (`per_model_tokens_json`, `invocation_counts`,
+/// `line_count`, `cache_creation_5m_tokens`, `cache_creation_1hr_tokens`) are
+/// not in `ParsedSession`: this statement leaves them alone, and
+/// `indexer_parallel` updates them in the same transaction.
 ///
 /// 65 bind parameters (same shape as UPSERT_SESSION_SQL to keep mental model
 /// stable) plus trailing binds for `stats_version` (?66) and `config_dir`
@@ -54,9 +46,6 @@ pub const UPSERT_SESSION_STATS_FROM_PARSED_SQL: &str = r#"
         primary_model, total_task_time_seconds,
         longest_task_seconds, longest_task_preview, total_cost_usd,
         slug, entrypoint, config_dir,
-        -- session_stats header columns the StatsDelta writer owns. We set
-        -- them to safe defaults on INSERT so the NOT NULL constraints are
-        -- satisfied; ON CONFLICT DO NOT update them (coexistence contract).
         source_content_hash, source_size,
         parser_version, stats_version,
         bash_count,
@@ -144,6 +133,8 @@ pub const UPSERT_SESSION_STATS_FROM_PARSED_SQL: &str = r#"
         slug = excluded.slug,
         entrypoint = COALESCE(excluded.entrypoint, session_stats.entrypoint),
         bash_count = excluded.bash_count,
+        source_size = excluded.source_size,
+        source_mtime = excluded.source_mtime,
         -- Derived from file_path, so it self-heals on every reindex. An
         -- empty derivation must not clobber a good stored value.
         config_dir = CASE
@@ -189,19 +180,19 @@ where
         .bind(s.first_message_at) // ?10
         .bind(&s.git_branch) // ?11
         .bind(s.is_sidechain) // ?12
-        .bind(s.size_bytes) // ?13  (reused for source_size default)
+        .bind(s.size_bytes) // ?13  (reused for source_size)
         .bind(indexed_at) // ?14
         .bind(&s.last_message) // ?15
         .bind(&s.files_touched) // ?16
         .bind(&s.skills_used) // ?17
         .bind(s.tool_counts_edit) // ?18
         .bind(s.tool_counts_read) // ?19
-        .bind(s.tool_counts_bash) // ?20 (reused for bash_count default)
+        .bind(s.tool_counts_bash) // ?20 (reused for bash_count)
         .bind(s.tool_counts_write) // ?21
         .bind(s.turn_count) // ?22
         .bind(s.parse_version) // ?23 (reused for parser_version default)
         .bind(s.file_size_at_index) // ?24
-        .bind(s.file_mtime_at_index) // ?25 (reused for source_mtime default)
+        .bind(s.file_mtime_at_index) // ?25 (reused for source_mtime)
         .bind(s.user_prompt_count) // ?26
         .bind(s.api_call_count) // ?27
         .bind(s.tool_call_count) // ?28

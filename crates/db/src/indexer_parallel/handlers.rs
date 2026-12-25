@@ -246,6 +246,7 @@ pub(crate) fn handle_assistant_line(
                                 "Edit" => deep.tool_counts.edit += 1,
                                 "Write" => deep.tool_counts.write += 1,
                                 "Bash" => deep.tool_counts.bash += 1,
+                                "Agent" | "Task" => deep.agent_spawn_count += 1,
                                 "Skill" => {
                                     if let Some(skill_name) = block
                                         .input
@@ -459,6 +460,7 @@ pub(crate) fn handle_assistant_value(
                             "Edit" => deep.tool_counts.edit += 1,
                             "Write" => deep.tool_counts.write += 1,
                             "Bash" => deep.tool_counts.bash += 1,
+                            "Agent" | "Task" => deep.agent_spawn_count += 1,
                             "Skill" => {
                                 if let Some(skill_name) =
                                     input.and_then(|i| i.get("skill")).and_then(|v| v.as_str())

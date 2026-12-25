@@ -22,7 +22,7 @@ impl Database {
 
     // CQRS Phase 6.4: `batch_insert_turns` retired along with the `turns`
     // table (migration 87). Per-model aggregates live on
-    // `session_stats.per_model_tokens_json`, written by indexer_v2.
+    // `session_stats.per_model_tokens_json`, written by indexer_parallel.
 
     /// Get all models with usage counts (for GET /api/models).
     ///

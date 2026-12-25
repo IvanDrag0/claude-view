@@ -431,7 +431,7 @@ pub fn compute_stats(lines: &[StatsLine]) -> SessionStats {
 /// the retired `invocables.kind` grouping without the registry join —
 /// e.g. `"Skill:commit"`, `"Task:general-purpose"`. Returns the raw tool
 /// name unchanged when the expected `input` field is absent or not a string.
-fn invocation_key(tool_name: &str, input: Option<&serde_json::Value>) -> String {
+pub fn invocation_key(tool_name: &str, input: Option<&serde_json::Value>) -> String {
     let sub_field = match tool_name {
         "Skill" => "skill",
         "Task" | "Agent" => "subagent_type",

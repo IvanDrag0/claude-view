@@ -26,8 +26,7 @@ pub use dashboard::ActivityPoint;
 pub use dashboard::{ActivitySummaryRow, ProjectActivityRow, RichActivityResponse};
 pub use search_prefilter::SearchPrefilter;
 // Phase 3 PR 3.a: catalog-shape reads consumed by `SessionCatalogAdapter`
-// (crates/core/src/session_catalog.rs). `StatsHeader` stays private — it's
-// still an internal indexer_v2 type.
+// (crates/core/src/session_catalog.rs).
 pub use stats::{CatalogFilter, CatalogSort, FullSessionStatsRow, StatsCatalogRow};
 pub use types::*;
 

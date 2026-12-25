@@ -138,8 +138,8 @@ pub struct WalkStats {
 /// (falling back to this catalog for pre-migration-66 rows).
 ///
 /// This struct is retained because it's still load-bearing for:
-///   1. The startup filesystem walk that seeds `session_stats` via
-///      `full_rebuild`.
+///   1. The startup filesystem walk that backs reads until the
+///      startup scan has filled `session_stats`.
 ///   2. The adapter's fallback path when a row hasn't been reindexed
 ///      yet.
 ///   3. Live-session reconcile loops that update it when the fs

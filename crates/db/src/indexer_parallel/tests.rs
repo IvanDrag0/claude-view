@@ -548,7 +548,7 @@ mod tests {
 {"type":"queue-operation","uuid":"q2","operation":"dequeue"}
 {"type":"file-history-snapshot","uuid":"f1","snapshot":{}}
 {"type":"user","uuid":"u1","message":{"role":"user","content":"hello"}}
-{"type":"assistant","uuid":"a1","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"hi"}]}}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"hi"},{"type":"tool_use","name":"Agent","input":{}}]}}
 "#;
         let result = parse_bytes(data);
         let diag = &result.diagnostics;
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(diag.lines_file_snapshot, 1);
         assert_eq!(diag.lines_unknown_type, 0);
         assert_eq!(diag.json_parse_failures, 0);
-        assert_eq!(result.deep.user_prompt_count, 2);
+        assert_eq!(result.deep.user_prompt_count, 1);
         assert_eq!(result.deep.api_call_count, 2);
         assert_eq!(result.deep.tool_call_count, 3);
         assert_eq!(result.deep.total_input_tokens, 3500);
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(diag.tool_use_missing_name, 1);
         assert_eq!(result.deep.api_error_count, 1);
         assert_eq!(result.deep.compaction_count, 1);
-        assert_eq!(result.deep.agent_spawn_count, 1);
+        assert_eq!(result.deep.agent_spawn_count, 0);
     }
 
     #[test]
@@ -806,7 +806,7 @@ mod tests {
     fn test_multi_turn_task_time() {
         let data = include_bytes!("../../tests/golden_fixtures/multi_turn_task_time.jsonl");
         let result = parse_bytes(data);
-        assert_eq!(result.deep.user_prompt_count, 6);
+        assert_eq!(result.deep.user_prompt_count, 3);
         assert_eq!(result.deep.total_task_time_seconds, 235);
         assert_eq!(result.deep.longest_task_seconds, Some(100));
     }

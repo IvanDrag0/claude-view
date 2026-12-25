@@ -1,35 +1,6 @@
-//! Phase 2 indexer_v2 — shared types + tunables.
-//!
-//! `StatsDelta` is the single message format on the writer channel. The
-//! orchestrator parses + extracts a [`SessionStats`] and packages it
-//! together with the staleness header that lets `get_stats_header` skip
-//! re-parsing on the next fsnotify event for the same file.
+//! `StatsDelta`: one session's stats as the Stage C rollup writer takes them.
 
 use claude_view_session_parser::SessionStats;
-
-/// Fsnotify event coalesce window — applied per-`session_id` so a burst
-/// of writes within `DEBOUNCE_MS` only triggers a single re-index.
-///
-/// 500 ms is the D1 sign-off value (Phase 1-7 design doc §1).
-pub const DEBOUNCE_MS: u64 = 500;
-
-/// Bounded capacity for the shared `StatsDelta` mpsc channel.
-///
-/// Back-pressure contract (SOTA §10 Phase 2.5):
-/// - Producers (indexer_v2 orchestrator, live-tail watcher, drift healer)
-///   use `try_send` only; they never block their own event loops on a
-///   slow consumer.
-/// - Drops on `TrySendError::Full` bump
-///   `stage_c_producer_drop_total{producer=<source>}` so operators see
-///   overflow without instrumenting the consumer.
-/// - Drops are recoverable: the fsnotify shadow indexer re-indexes every
-///   changed file within `DEBOUNCE_MS`, so a dropped live-tail packet is
-///   covered on the next tick.
-///
-/// 1024 at typical live-session event rate (2-5 Hz) gives 200-500 s of
-/// buffering before drops begin — ample headroom for pathological bursts
-/// (full rebuild storming the channel).
-pub const STATS_DELTA_CHANNEL_CAPACITY: usize = 1024;
 
 /// Origin of a [`StatsDelta`].
 ///
@@ -60,20 +31,8 @@ impl DeltaSource {
     }
 }
 
-/// Single payload pushed onto the writer channel after a successful
-/// parse + extract. Owned (no borrows) so it's `Send + 'static` for
-/// `mpsc::Sender::send`.
-///
-/// Two concern groups carried by the same struct (Phase 2.5 D2 decision:
-/// extend the existing struct rather than split into two — keeps the
-/// module surface smallest):
-///
-/// 1. **Writer payload** (`source_*`, `stats`): consumed by
-///    [`super::writer::upsert_session_stats`] to produce one
-///    `session_stats` row. Present in every delta.
-/// 2. **Lineage** (`old`, `seq`, `source`): consumed by the Phase 4
-///    Stage C rollup consumer and by `/metrics` drop counters. Writer
-///    ignores these; producers populate them for observability.
+/// One session's stats, applied to the rollup tables by
+/// [`crate::stage_c::apply_stats_delta`].
 #[derive(Debug, Clone)]
 pub struct StatsDelta {
     /// Session UUID — matches `session_stats.session_id`.

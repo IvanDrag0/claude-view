@@ -2,7 +2,7 @@
 // AI generation statistics queries (token usage by model/project).
 //
 // Per-model token breakdowns are derived from `session_stats.per_model_tokens_json`
-// (written by indexer_v2). This replaces the pre-CQRS `JOIN turns` aggregation.
+// (written by indexer_parallel). This replaces the pre-CQRS `JOIN turns` aggregation.
 
 use std::collections::HashMap;
 

@@ -13,12 +13,13 @@ use std::sync::Arc;
 
 use crate::Database;
 
+use super::pipeline::build_index_hints;
 use super::types::IndexHints;
 
 /// Startup scan: parse (parallel) -> SQLite write (chunked) -> finalization.
 ///
 /// Phase 1: Parse all changed JSONL files in parallel (CPU-bound, zero DB writes).
-/// Phase 2: Write sessions, turns, models, invocations in chunked transactions.
+/// Phase 2: Write sessions and models in chunked transactions.
 /// Phase 3: Finalize index-run bookkeeping.
 ///
 /// Returns (indexed_count, skipped_count).
@@ -169,4 +170,101 @@ where
     .await;
 
     Ok((indexed_count, skipped_count))
+}
+
+/// Read one session again (its transcript and its agents) and store it.
+/// `Ok(false)` when the stored row is current, the session is archived, or the file has no timestamps.
+///
+/// `path` is `<claude dir>/projects/<project>/<session id>.jsonl`:
+/// `reindex_session_file(&db, &path).await?`
+pub async fn reindex_session_file(db: &Database, path: &Path) -> Result<bool, String> {
+    let (Some(session_id), Some(project_encoded), Some(claude_dir)) = (
+        path.file_stem().and_then(|s| s.to_str()),
+        path.parent()
+            .and_then(Path::file_name)
+            .and_then(|s| s.to_str()),
+        path.ancestors().nth(3),
+    ) else {
+        return Err(format!("Not a session file: {}", path.display()));
+    };
+
+    #[allow(clippy::type_complexity)]
+    let stored: Option<(
+        Option<i64>,
+        Option<i64>,
+        i32,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+    )> = sqlx::query_as(
+        "SELECT s.file_size_at_index, s.file_mtime_at_index, s.parse_version,
+                CAST(f.archived_at AS TEXT),
+                s.project_path, s.project_display_name, s.git_branch, s.summary, s.is_sidechain
+         FROM session_stats s
+         LEFT JOIN session_flags f ON f.session_id = s.session_id
+         WHERE s.session_id = ?1",
+    )
+    .bind(session_id)
+    .fetch_optional(db.pool())
+    .await
+    .map_err(|e| format!("Failed to load stored session {session_id}: {e}"))?;
+
+    let mut existing_map = HashMap::new();
+    let mut hints = HashMap::new();
+    if let Some((
+        size,
+        mtime,
+        parse_version,
+        archived_at,
+        project_path,
+        project_display_name,
+        git_branch,
+        summary,
+        is_sidechain,
+    )) = stored
+    {
+        existing_map.insert(
+            session_id.to_string(),
+            (size, mtime, parse_version, archived_at),
+        );
+        // Empty on a row the scan has never written.
+        if !project_path.is_empty() {
+            hints.insert(
+                session_id.to_string(),
+                IndexHints {
+                    is_sidechain: Some(is_sidechain),
+                    project_path: Some(project_path),
+                    project_display_name: Some(project_display_name),
+                    git_branch,
+                    summary,
+                },
+            );
+        }
+    }
+    if hints.is_empty() {
+        // A later scan skips an unchanged file, so a new session takes its hints now.
+        hints = build_index_hints(claude_dir);
+    }
+
+    let on_file_done = Arc::new(|_: &str| {});
+    let file = (
+        path.to_path_buf(),
+        project_encoded.to_string(),
+        session_id.to_string(),
+    );
+    let (sessions, _) = phase_parse::run_phase_parse(
+        vec![file],
+        &hints,
+        &existing_map,
+        None,
+        false,
+        on_file_done.clone(),
+    )
+    .await?;
+    let seen_at = jiff::Timestamp::now().as_second();
+    let written = phase_write::run_phase_write(db, &sessions, seen_at, &on_file_done).await?;
+    Ok(written > 0)
 }

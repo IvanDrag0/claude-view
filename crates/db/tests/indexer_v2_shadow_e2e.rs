@@ -2,8 +2,8 @@
 //!
 //! Drives `spawn_shadow_indexer_with_root` against a tempdir to verify
 //! the full wire-up: write a JSONL file → fsnotify watcher fires →
-//! debouncer coalesces → `index_session` runs → `session_stats` row
-//! appears with the right shape.
+//! the next tick reads the session again → `session_stats` row appears
+//! with the right shape.
 //!
 //! ## Why `#[ignore]`'d (run on demand)
 //!
@@ -11,18 +11,14 @@
 //! delivery. Under nextest's heavy parallelism (workspace test runs
 //! ~30 tests concurrently across the FSEvents kernel queue), event
 //! delivery latency for any one watcher can blow past 15 s. The same
-//! tests pass reliably in 1.6 s under isolation:
+//! tests pass reliably under isolation:
 //!
 //! ```bash
 //! ./scripts/cq test -p claude-view-db --test indexer_v2_shadow_e2e \
 //!     -- --ignored
 //! ```
 //!
-//! The unit tests in `indexer_v2/{watcher,debouncer,orchestrator}.rs`
-//! cover every branch of the pipeline logic except the
-//! fsnotify→mpsc→orchestrator wire-up itself; that's what these
-//! integration tests prove. Run them whenever you touch the
-//! orchestrator, the watcher, or the debouncer.
+//! Run them whenever you touch the orchestrator or the watcher.
 //!
 //! Hermetic: tempdirs only. Nothing under `~/.claude-view/` or
 //! `~/.claude/` is touched.
@@ -45,6 +41,18 @@ const TWO_USER_LINES: &str = concat!(
     r#"{"type":"user","timestamp":"2026-04-18T10:31:00Z","message":{"role":"user","content":"second"}}"#,
     "\n"
 );
+
+/// Longer than two rounds of the indexer's 10 s interval.
+const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Stored `(line_count, source_size)` of a session, `None` without a row.
+async fn stored_row(db: &Database, sid: &str) -> Option<(i64, i64)> {
+    sqlx::query_as("SELECT line_count, source_size FROM session_stats WHERE session_id = ?")
+        .bind(sid)
+        .fetch_optional(db.pool())
+        .await
+        .expect("query")
+}
 
 /// Poll until the predicate returns Some, with a hard timeout. Panics
 /// on timeout so a test failure makes the wait visible.
@@ -102,19 +110,8 @@ async fn shadow_indexer_picks_up_new_jsonl_file() {
     let path = session_path(&root, "demo-project", sid);
     std::fs::write(&path, ONE_USER_LINE).expect("write fixture jsonl");
 
-    let header = await_until(Duration::from_secs(15), || {
-        let db = db.clone();
-        async move { db.get_stats_header(sid).await.expect("get_stats_header") }
-    })
-    .await;
-
-    assert_eq!(header.session_id, sid);
-    assert_eq!(header.source_size, ONE_USER_LINE.len() as i64);
-    assert_eq!(
-        header.source_content_hash.len(),
-        32,
-        "blake3_head_tail must be 32 bytes"
-    );
+    let row = await_until(INDEX_TIMEOUT, || stored_row(&db, sid)).await;
+    assert_eq!(row, (1, ONE_USER_LINE.len() as i64));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -138,21 +135,9 @@ async fn shadow_indexer_re_indexes_on_append() {
     std::fs::write(&path, ONE_USER_LINE).expect("write fixture jsonl");
 
     // Wait for the first index to land — line_count = 1.
-    await_until(Duration::from_secs(15), || {
-        let db = db.clone();
-        let sid = sid.to_string();
-        async move {
-            let row: Option<(i64,)> =
-                sqlx::query_as("SELECT line_count FROM session_stats WHERE session_id = ?")
-                    .bind(&sid)
-                    .fetch_optional(db.pool())
-                    .await
-                    .expect("query");
-            match row {
-                Some((1,)) => Some(()),
-                _ => None,
-            }
-        }
+    let first = (1, ONE_USER_LINE.len() as i64);
+    await_until(INDEX_TIMEOUT, || async {
+        stored_row(&db, sid).await.filter(|row| *row == first)
     })
     .await;
 
@@ -162,27 +147,13 @@ async fn shadow_indexer_re_indexes_on_append() {
     // delivery, hiding the second write.
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    // Append a second line. The watcher should fire, the debouncer
-    // should coalesce, and the next index_session must reflect the
-    // larger file.
+    // Append a second line. The watcher should fire and the next round
+    // must store the larger file.
     std::fs::write(&path, TWO_USER_LINES).expect("append second line");
 
-    await_until(Duration::from_secs(15), || {
-        let db = db.clone();
-        let sid = sid.to_string();
-        async move {
-            let row: Option<(i64, i64)> = sqlx::query_as(
-                "SELECT line_count, source_size FROM session_stats WHERE session_id = ?",
-            )
-            .bind(&sid)
-            .fetch_optional(db.pool())
-            .await
-            .expect("query");
-            match row {
-                Some((2, sz)) if sz == TWO_USER_LINES.len() as i64 => Some(()),
-                _ => None,
-            }
-        }
+    let second = (2, TWO_USER_LINES.len() as i64);
+    await_until(INDEX_TIMEOUT, || async {
+        stored_row(&db, sid).await.filter(|row| *row == second)
     })
     .await;
 }
@@ -214,20 +185,11 @@ async fn shadow_indexer_ignores_subagent_files() {
     std::fs::write(&subagent_path, ONE_USER_LINE).expect("write subagent jsonl");
 
     // Wait long enough that any indexing would have happened, then
-    // assert no row was created. Use the debounce window + a grace
-    // window so the assertion is not racy.
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    let agent_id = subagent_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap()
-        .to_string();
-    let header = db
-        .get_stats_header(&agent_id)
-        .await
-        .expect("get_stats_header");
+    // assert no row was created: one round of the 10 s interval + a grace
+    // window.
+    tokio::time::sleep(Duration::from_secs(12)).await;
     assert!(
-        header.is_none(),
+        stored_row(&db, "agent-foo").await.is_none(),
         "subagent file at depth 4 must NOT be indexed by the shadow indexer"
     );
 }

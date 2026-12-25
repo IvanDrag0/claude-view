@@ -174,7 +174,7 @@ impl IndexRunIntegrityCountersRow {
 // CQRS Phase 6.4: `batch_insert_invocations_tx` retired together with
 // the `invocations` table (migration 87). Per-invocable aggregates now
 // live on `session_stats.invocation_counts` (JSON, written by
-// indexer_v2).
+// indexer_parallel).
 
 /// Batch upsert models within an existing transaction (no BEGIN/COMMIT).
 pub async fn batch_upsert_models_tx(
@@ -213,8 +213,8 @@ pub async fn batch_upsert_models_tx(
 
 // CQRS Phase 6.4: `batch_insert_turns_tx` retired together with the
 // `turns` table (migration 87). Per-model token aggregates live on
-// `session_stats.per_model_tokens_json` — written by indexer_v2 from the
-// parser's per-session HashMap<String, TokenUsage>.
+// `session_stats.per_model_tokens_json` — written by indexer_parallel
+// as a per-session HashMap<String, TokenUsage>.
 
 // Internal row type for reading sessions from SQLite.
 #[derive(Debug)]

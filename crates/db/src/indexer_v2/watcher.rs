@@ -1,8 +1,7 @@
 //! fsnotify watcher for `~/.claude/projects/` — emits `FileEvent`s on
 //! parent-session JSONL changes.
 //!
-//! This is the indexer_v2-owned watcher (Option B per the Phase 2
-//! handoff). It runs *in parallel* with the live manager's watcher in
+//! This is the indexer_v2-owned watcher. It runs *in parallel* with the live manager's watcher in
 //! `crates/server/src/live/watcher.rs`. Both share kernel-level fsnotify
 //! resources, so the OS overhead of running two `notify::Watcher`s on
 //! the same root is negligible (the kernel coalesces inode-level

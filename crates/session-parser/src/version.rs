@@ -31,7 +31,7 @@ pub const PARSER_VERSION: ParserVersion = ParserVersion(1);
 ///   with stats_version < 3 on next scan.
 /// - v4 (CQRS Phase 7.h): `session_stats` extended with every remaining
 ///   column from the legacy `sessions` table (42 additions in migration
-///   89). The indexer_v2 writer now populates the full ParsedSession row
+///   89). The indexer populates the full ParsedSession row
 ///   into `session_stats` so readers can migrate off `sessions` before
 ///   the IRREVERSIBLE DROP in 7.h.6. Older rows with stats_version < 4
 ///   get re-extracted on the next scan.

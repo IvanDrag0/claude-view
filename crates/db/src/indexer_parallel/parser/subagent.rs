@@ -21,6 +21,7 @@ pub(crate) fn merge_subagent_parse_result(parent: &mut ParseResult, subagent: Pa
     parent.deep.tool_counts.bash += subagent.deep.tool_counts.bash;
     parent.deep.tool_counts.write += subagent.deep.tool_counts.write;
     parent.deep.tool_call_count += subagent.deep.tool_call_count;
+    parent.deep.agent_spawn_count += subagent.deep.agent_spawn_count;
     parent.deep.files_read.extend(subagent.deep.files_read);
     parent.deep.files_edited.extend(subagent.deep.files_edited);
     parent
