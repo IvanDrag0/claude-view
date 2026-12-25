@@ -86,7 +86,7 @@ export function planVerification(
 
   if (isReleaseBumpOnly(root, files, base, includeWorktree)) {
     if (files.includes('packages/plugin/scripts/openapi.json')) {
-      gates.push({ command: 'bash', args: ['scripts/ci/check-openapi-drift.sh'] })
+      gates.push({ command: 'node', args: ['tools/bash.mts', 'scripts/ci/check-openapi-drift.sh'] })
     }
     return { gates, followUps, tsDirs, crates }
   }
@@ -132,15 +132,25 @@ export function planVerification(
     : [...crates.values()].sort().map((pkg) => ['-p', pkg])) {
     gates.push(
       {
-        command: './scripts/cq',
-        args: ['clippy', ...selection, '--', '-D', 'warnings', '-D', 'deprecated'],
+        command: 'node',
+        args: [
+          'tools/bash.mts',
+          'scripts/cq',
+          'clippy',
+          ...selection,
+          '--',
+          '-D',
+          'warnings',
+          '-D',
+          'deprecated',
+        ],
       },
-      { command: './scripts/cq', args: ['test', ...selection] },
+      { command: 'node', args: ['tools/bash.mts', 'scripts/cq', 'test', ...selection] },
     )
   }
   if (allRust || files.some((file) => contractChanged(root, file, base, includeWorktree))) {
     for (const script of ['check-openapi-drift', 'check-generated-types']) {
-      gates.push({ command: 'bash', args: [`scripts/ci/${script}.sh`] })
+      gates.push({ command: 'node', args: ['tools/bash.mts', `scripts/ci/${script}.sh`] })
     }
   }
 
