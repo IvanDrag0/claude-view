@@ -22,6 +22,7 @@ use crate::live;
 use crate::local_llm;
 use crate::routes;
 use crate::sidecar;
+use crate::startup::server_bind::bind_addr;
 use crate::state::{
     self, AppState, PromptIndexHolder, PromptStatsHolder, PromptTemplatesHolder, RegistryHolder,
     ShareConfig,
@@ -34,8 +35,7 @@ use claude_view_db::Database;
 
 /// Create a CORS layer that only allows localhost origins.
 ///
-/// This prevents cross-origin attacks where a malicious website could exfiltrate
-/// Claude Code session data via `fetch()` to `localhost:47892`.
+/// Keeps other websites from reading replies; `restrict_access` refuses their requests.
 fn cors_layer() -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(
@@ -706,7 +706,7 @@ pub fn create_app_full(
         session_channels: Arc::new(
             crate::live::session_ws::registry::SessionChannelRegistry::new(),
         ),
-        api_key_store,
+        api_key_store: api_key_store.clone(),
         api_key_store_path,
         webhook_config_path,
         webhook_secrets_path,
@@ -843,6 +843,7 @@ pub fn create_app_full(
         app = app.fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(&index)));
     }
 
+    let app = auth::middleware::restrict_access(app, bind_addr(), api_key_store);
     (app, local_llm_service)
 }
 

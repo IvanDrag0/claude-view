@@ -33,12 +33,23 @@ That's it. The engine is always running — as soon as you create a webhook, eve
 
 ## Authentication
 
-All `/api/*` endpoints require auth when accessed remotely.
+The server listens on localhost only. To accept remote callers, start it with
+`CLAUDE_VIEW_BIND_ADDR` set to an IP address of the machine, or to `0.0.0.0` for all of them:
+
+```bash
+CLAUDE_VIEW_BIND_ADDR=0.0.0.0 npx claude-view
+```
+
+Every endpoint then requires auth when accessed remotely.
 
 | Caller | Auth |
 |--------|------|
 | Localhost (`127.0.0.1`, `::1`) | No auth needed (backward compat) |
 | Remote | `Authorization: Bearer cv_live_...` header |
+
+Create the key from localhost: with a single address the server no longer listens on localhost, so
+create it before you set the variable. Call the server by IP address. A request for another host
+name, or with an `Origin` from another site, gets `403`.
 
 ### Key Management
 

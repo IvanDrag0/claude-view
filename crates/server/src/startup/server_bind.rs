@@ -20,6 +20,22 @@ use crate::telemetry::TelemetryClient;
 use claude_view_core::telemetry_config::{read_telemetry_config, write_telemetry_config};
 use claude_view_core::telemetry_events::{EVENT_APP_ACTIVE, EVENT_SERVER_STARTED};
 
+/// The address to listen on: `CLAUDE_VIEW_BIND_ADDR`, or localhost when unset or invalid.
+pub fn bind_addr() -> std::net::IpAddr {
+    std::env::var("CLAUDE_VIEW_BIND_ADDR")
+        .ok()
+        .and_then(|s| {
+            s.parse()
+                .map_err(|e| {
+                    tracing::warn!(
+                        "Invalid CLAUDE_VIEW_BIND_ADDR '{s}': {e}, falling back to localhost"
+                    );
+                })
+                .ok()
+        })
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+}
+
 /// Bind the HTTP listener using the smart port-resolution strategy and
 /// return the bound listener together with the port actually used.
 ///
@@ -33,18 +49,7 @@ use claude_view_core::telemetry_events::{EVENT_APP_ACTIVE, EVENT_SERVER_STARTED}
 ///    port that hooks wouldn't route to).
 pub async fn bind_listener() -> Result<(TcpListener, u16)> {
     let port = get_port();
-    let bind_addr: std::net::IpAddr = std::env::var("CLAUDE_VIEW_BIND_ADDR")
-        .ok()
-        .and_then(|s| {
-            s.parse()
-                .map_err(|e| {
-                    tracing::warn!(
-                        "Invalid CLAUDE_VIEW_BIND_ADDR '{s}': {e}, falling back to localhost"
-                    );
-                })
-                .ok()
-        })
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let bind_addr = bind_addr();
 
     let skip_hooks = std::env::var("CLAUDE_VIEW_SKIP_HOOKS").as_deref() == Ok("1");
     let mut try_port = port;
@@ -99,9 +104,10 @@ pub fn register_hooks_and_port_file(port: u16) {
 }
 
 /// Fire startup telemetry (`server_started`, one-shot `installed`, the
-/// daily `app_active` heartbeat), show the one-time privacy notice, and
-/// ping the install beacon. All event emission is best-effort,
-/// fire-and-forget, non-blocking; the dedup state is persisted once.
+/// daily `app_active` heartbeat), show the one-time privacy notice, and,
+/// when telemetry is enabled, ping the install beacon. All event emission
+/// is best-effort, fire-and-forget, non-blocking; the dedup state is
+/// persisted once.
 ///
 /// The pure decision lives in [`plan_startup_telemetry`]; this function is
 /// just the I/O shell (read config → plan → emit → persist).
@@ -181,5 +187,7 @@ pub fn fire_startup_events(telemetry: Option<&TelemetryClient>, telemetry_config
 
     // Ping CF Worker for unified install tracking (fire-and-forget).
     // All install paths (plugin, npx, install.sh) converge to one dashboard.
-    ping_install_beacon(install_source);
+    if enabled {
+        ping_install_beacon(install_source);
+    }
 }
