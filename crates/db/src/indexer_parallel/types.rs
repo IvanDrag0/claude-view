@@ -31,7 +31,8 @@ use std::path::Path;
 /// Version 22: Extract hook_progress events into hook_events table for backfill.
 /// Version 23: Per-model tokens, invocation counts, cache split and line count stored here, agents included;
 /// a prompt is a line a person wrote, an agent start is an Agent or Task call.
-pub const CURRENT_PARSE_VERSION: i32 = 23;
+/// Version 24: Agents started by a workflow are counted.
+pub const CURRENT_PARSE_VERSION: i32 = 24;
 
 /// Complete parsed session data -- the sole input to any DB write.
 /// Every field is populated by the parser. No field is ever set from

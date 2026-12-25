@@ -282,3 +282,41 @@ async fn deleted_transcript_keeps_its_stats() {
     let states = db.get_all_indexer_states().await.unwrap();
     assert_eq!(states.keys().collect::<Vec<_>>(), [kept_path]);
 }
+
+#[tokio::test]
+async fn workflow_agents_are_counted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Database::new_in_memory().await.unwrap();
+    // 1,000,000 tokens in requests that stay below the price step at 200,000.
+    let million = |name: &str| -> String {
+        (0..10)
+            .map(|i| request(&format!("{name}-{i}"), 100_000, "Read"))
+            .collect()
+    };
+    write_session(tmp.path(), "alone", &million("alone"));
+    let parent = write_session(tmp.path(), "with-agents", &million("parent"));
+    let agents = parent.with_extension("").join("subagents");
+    let workflow = agents.join("workflows").join("run-1");
+    std::fs::create_dir_all(&workflow).unwrap();
+    std::fs::write(agents.join("agent-a.jsonl"), million("a")).unwrap();
+    std::fs::write(workflow.join("agent-b.jsonl"), million("b")).unwrap();
+    std::fs::write(workflow.join("journal.jsonl"), million("journal")).unwrap();
+
+    run_scan(tmp.path(), &db).await;
+
+    let stored: Vec<(i64, f64)> = sqlx::query_as(
+        "SELECT total_input_tokens, total_cost_usd FROM session_stats ORDER BY session_id",
+    )
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    let [(_, one_cost), (tokens, cost)] = stored[..] else {
+        panic!("two sessions expected, got {stored:?}");
+    };
+    assert_eq!(tokens, 3_000_000);
+    assert!(one_cost > 0.0);
+    assert!(
+        (cost - 3.0 * one_cost).abs() < 1e-6,
+        "{cost} is not 3 x {one_cost}"
+    );
+}
