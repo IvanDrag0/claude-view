@@ -5,7 +5,7 @@
 //! ~159 files, ~500 KB — no perf concern.
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use ts_rs::TS;
 
 /// Memory type enum matching Claude Code's 4 memory types.
@@ -140,6 +140,59 @@ fn parse_memory_type(s: &str) -> MemoryType {
     }
 }
 
+/// Read and parse one memory file. None when it cannot be read as text.
+fn read_entry(
+    path: &Path,
+    relative_path: String,
+    scope: &str,
+    project_dir: &str,
+) -> Option<MemoryEntry> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let metadata = std::fs::metadata(path).ok();
+    let size_bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified_at = metadata
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    let fname = path
+        .file_name()
+        .and_then(|f| f.to_str())
+        .unwrap_or("unknown.md");
+
+    let (frontmatter, body) = parse_memory_file(&content);
+
+    let name = frontmatter
+        .as_ref()
+        .and_then(|fm| fm.name.clone())
+        .unwrap_or_else(|| fname.trim_end_matches(".md").replace('_', " "));
+
+    let description = frontmatter
+        .as_ref()
+        .and_then(|fm| fm.description.clone())
+        .unwrap_or_default();
+
+    let memory_type = frontmatter
+        .as_ref()
+        .and_then(|fm| fm.memory_type.as_deref())
+        .map(parse_memory_type)
+        .unwrap_or(MemoryType::Feedback);
+
+    Some(MemoryEntry {
+        name,
+        description,
+        memory_type,
+        body,
+        filename: fname.to_string(),
+        relative_path,
+        scope: scope.to_string(),
+        project_dir: project_dir.to_string(),
+        size_bytes,
+        modified_at,
+    })
+}
+
 /// Read all memory .md files from a directory, excluding MEMORY.md index.
 fn read_memory_dir(
     dir: &Path,
@@ -169,54 +222,12 @@ fn read_memory_dir(
             continue;
         }
 
-        let content = match std::fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-
-        let metadata = std::fs::metadata(&path).ok();
-        let size_bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
-        let modified_at = metadata
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-
-        let (frontmatter, body) = parse_memory_file(&content);
-
         let relative_path = path
             .strip_prefix(claude_dir)
             .map(crate::discovery::to_slash)
             .unwrap_or_else(|_| fname.to_string());
 
-        let name = frontmatter
-            .as_ref()
-            .and_then(|fm| fm.name.clone())
-            .unwrap_or_else(|| fname.trim_end_matches(".md").replace('_', " "));
-
-        let description = frontmatter
-            .as_ref()
-            .and_then(|fm| fm.description.clone())
-            .unwrap_or_default();
-
-        let memory_type = frontmatter
-            .as_ref()
-            .and_then(|fm| fm.memory_type.as_deref())
-            .map(parse_memory_type)
-            .unwrap_or(MemoryType::Feedback);
-
-        memories.push(MemoryEntry {
-            name,
-            description,
-            memory_type,
-            body,
-            filename: fname.to_string(),
-            relative_path,
-            scope: scope.to_string(),
-            project_dir: project_dir.to_string(),
-            size_bytes,
-            modified_at,
-        });
+        memories.extend(read_entry(&path, relative_path, scope, project_dir));
     }
 
     // Sort by type priority (feedback > project > reference > user), then by name
@@ -400,9 +411,15 @@ pub fn discover_all_memories() -> MemoryIndex {
     }
 }
 
+/// True for a single folder name, so a project taken from a request cannot leave `projects/`.
+fn is_folder_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
+}
+
 /// Read memories for a specific project.
 pub fn read_project_memories(project_dir: &str) -> Vec<MemoryEntry> {
-    let Some(claude) = claude_dir() else {
+    let Some(claude) = claude_dir().filter(|_| is_folder_name(project_dir)) else {
         return Vec::new();
     };
 
@@ -411,79 +428,32 @@ pub fn read_project_memories(project_dir: &str) -> Vec<MemoryEntry> {
     read_memory_dir(&memory_dir, &display_name, project_dir, &claude)
 }
 
-/// Read a single memory file by its relative path from ~/.claude/.
-pub fn read_memory_file(relative_path: &str) -> Option<MemoryEntry> {
-    let claude = claude_dir()?;
-    let full_path = claude.join(relative_path);
-
-    if !full_path.exists() || !full_path.is_file() {
-        return None;
-    }
-
-    // Security: ensure the path is within ~/.claude/
-    let canonical = full_path.canonicalize().ok()?;
-    let claude_canonical = claude.canonicalize().ok()?;
-    if !canonical.starts_with(&claude_canonical) {
-        return None;
-    }
-
-    let content = std::fs::read_to_string(&full_path).ok()?;
-    let metadata = std::fs::metadata(&full_path).ok();
-    let size_bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
-    let modified_at = metadata
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-
-    let fname = full_path
-        .file_name()
-        .and_then(|f| f.to_str())
-        .unwrap_or("unknown.md");
-
-    let (frontmatter, body) = parse_memory_file(&content);
-
-    let name = frontmatter
-        .as_ref()
-        .and_then(|fm| fm.name.clone())
-        .unwrap_or_else(|| fname.trim_end_matches(".md").replace('_', " "));
-
-    let description = frontmatter
-        .as_ref()
-        .and_then(|fm| fm.description.clone())
-        .unwrap_or_default();
-
-    let memory_type = frontmatter
-        .as_ref()
-        .and_then(|fm| fm.memory_type.as_deref())
-        .map(parse_memory_type)
-        .unwrap_or(MemoryType::Feedback);
-
-    // Determine scope from path
-    let (scope, project_dir) = if relative_path.starts_with("projects/") {
-        let parts: Vec<&str> = relative_path.split('/').collect();
-        if parts.len() >= 2 {
-            let pd = parts[1];
-            (project_dir_to_display_name(pd), pd.to_string())
-        } else {
-            ("Global".to_string(), String::new())
-        }
-    } else {
-        ("Global".to_string(), String::new())
+/// Read a single memory file by its relative path from `claude` (~/.claude/).
+pub fn read_memory_file(claude: &Path, relative_path: &str) -> Option<MemoryEntry> {
+    let parts: Vec<&str> = relative_path.split('/').collect();
+    let (memory_dir, project) = match parts[..] {
+        ["memory", ..] => (claude.join("memory"), None),
+        ["projects", project, "memory", ..] if is_folder_name(project) => (
+            claude.join("projects").join(project).join("memory"),
+            Some(project),
+        ),
+        _ => return None,
     };
 
-    Some(MemoryEntry {
-        name,
-        description,
-        memory_type,
-        body,
-        filename: fname.to_string(),
-        relative_path: relative_path.to_string(),
-        scope,
-        project_dir,
-        size_bytes,
-        modified_at,
-    })
+    // Security: `..` and links must not lead out of the memory folder.
+    let full_path = claude.join(relative_path).canonicalize().ok()?;
+    if !full_path.starts_with(memory_dir.canonicalize().ok()?)
+        || full_path.extension().is_none_or(|ext| ext != "md")
+    {
+        return None;
+    }
+
+    let (scope, project_dir) = match project {
+        Some(project) => (project_dir_to_display_name(project), project),
+        None => ("Global".to_string(), ""),
+    };
+
+    read_entry(&full_path, relative_path.to_string(), &scope, project_dir)
 }
 
 #[cfg(test)]
@@ -574,6 +544,26 @@ This is the body content.
         assert_eq!(entries[0].name, "Test");
         assert_eq!(entries[0].memory_type, MemoryType::User);
         assert_eq!(entries[0].body, "Body text.");
+    }
+
+    #[test]
+    fn memory_file_only_reads_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let memory_dir = tmp.path().join("projects/app/memory");
+        fs::create_dir_all(&memory_dir).unwrap();
+        fs::write(memory_dir.join("note.md"), "Body text.").unwrap();
+        fs::write(tmp.path().join(".credentials.json"), "{}").unwrap();
+        fs::write(tmp.path().join("settings.json"), "{}").unwrap();
+
+        let entry = read_memory_file(tmp.path(), "projects/app/memory/note.md").unwrap();
+        assert_eq!(entry.body, "Body text.");
+        for path in [
+            ".credentials.json",
+            "settings.json",
+            "projects/app/memory/../../../settings.json",
+        ] {
+            assert_eq!(read_memory_file(tmp.path(), path), None, "{path}");
+        }
     }
 
     #[test]
