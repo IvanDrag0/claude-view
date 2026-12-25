@@ -24,7 +24,7 @@ export default defineConfig({
   },
   server: {
     port: Number(process.env.VITE_PORT ?? '5173'),
-    host: true,
+    host: '127.0.0.1',
     proxy: {
       // Sidecar TCP — must come before /api catch-all
       '/ws/chat': {
