@@ -3,13 +3,22 @@
 // closeSession, setSessionMode, and lifecycle integration.
 
 import { EventEmitter } from 'node:events'
-import type { Query } from '@anthropic-ai/claude-agent-sdk'
+import { type Query, query } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageBridge } from './message-bridge.js'
-import { closeSession, sendMessage, setSessionMode, waitForSessionInit } from './sdk-session.js'
+import {
+  closeSession,
+  createControlSession,
+  sendMessage,
+  setSessionMode,
+  waitForSessionInit,
+} from './sdk-session.js'
 import type { ControlSession } from './session-registry.js'
 import { SessionRegistry } from './session-registry.js'
 import { StreamAccumulator } from './stream-accumulator.js'
+
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn() }))
+vi.mock('./cli-path.js', () => ({ findClaudeExecutable: () => 'claude' }))
 
 type MockQuery = Query & { unblock: () => void }
 
@@ -401,6 +410,23 @@ describe('closeSession', () => {
         typeof m === 'object' && m !== null && (m as { type: string }).type === 'session_closed',
     )
     expect(closedEvents).toHaveLength(0)
+  })
+})
+
+describe('stream loop', () => {
+  it('a crash closes the session', async () => {
+    const crashed = makeMockQuery()
+    crashed.next = vi.fn().mockRejectedValue(new Error('Claude Code process exited with code 1'))
+    vi.mocked(query).mockReturnValue(crashed)
+    const registry = new SessionRegistry()
+
+    const cs = createControlSession({ model: 'claude-haiku-4-5-20251001' }, registry)
+    const types: string[] = []
+    cs.emitter.on('message', (event: { type: string }) => types.push(event.type))
+    await vi.waitFor(() => expect(types).toContain('error'))
+    await registry.closeAll()
+
+    expect(types).toEqual(['error', 'session_closed'])
   })
 })
 

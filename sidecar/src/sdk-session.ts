@@ -59,6 +59,7 @@ function buildQueryOptions(
     canUseTool: async (toolName, input, toolOpts) => {
       return permissions.handleCanUseTool(toolName, input, toolOpts, emitFn)
     },
+    onElicitation: (request, { signal }) => permissions.handleElicitation(request, signal, emitFn),
   }
 }
 
@@ -334,12 +335,10 @@ function runStreamLoop(cs: ControlSession, registry: SessionRegistry): void {
         })
       }
     } finally {
-      if (cs.state === 'closed') {
-        registry.emitSequenced(cs, {
-          type: 'session_closed',
-          reason: cs.closeReason ?? 'stream_ended',
-        })
-      }
+      registry.emitSequenced(cs, {
+        type: 'session_closed',
+        reason: cs.closeReason ?? 'stream_ended',
+      })
       bridge_close_safe(cs)
       registry.scheduleRemove(cs.controlId, 5_000)
     }
