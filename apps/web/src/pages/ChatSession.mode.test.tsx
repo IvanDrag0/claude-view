@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ChatSession } from './ChatSession'
@@ -13,15 +13,19 @@ const SESSION_INIT = {
   capabilities: [],
 }
 
-/** Renders a chat the sidecar already runs, and returns the messages the page sends it. */
+/** Renders a chat the sidecar already runs, and returns the messages the page sends it and a way to end it. */
 async function openChat(ready: object, mode: string) {
   const sent: { type: string }[] = []
+  let loseConnection = () => {}
   class SidecarSocket {
     static readonly OPEN = 1
     readyState = 1
     onopen?: () => void
     onmessage?: (event: { data: string }) => void
+    onclose?: (event: { code: number }) => void
     constructor() {
+      // 4500: the sidecar shut down
+      loseConnection = () => act(() => this.onclose?.({ code: 4500 }))
       setTimeout(() => {
         this.onopen?.()
         for (const message of [ready, { type: 'mode_changed', mode }]) {
@@ -52,7 +56,7 @@ async function openChat(ready: object, mode: string) {
     </QueryClientProvider>,
   )
   await screen.findByText('Live')
-  return sent
+  return { sent, loseConnection: () => loseConnection() }
 }
 
 afterEach(() => {
@@ -67,6 +71,17 @@ it('mode shown is the mode in force', async () => {
   expect(screen.getByRole('button', { name: /^Mode: / })).toHaveAccessibleName(
     'Mode: Trust All. Click to change.',
   )
+})
+
+it('shows the mode the next message uses once the connection is lost', async () => {
+  localStorage.setItem('claude-view:last-mode', 'bypassPermissions')
+  const { loseConnection } = await openChat(CONTROL_READY, 'default')
+  const mode = () => screen.getByRole('button', { name: /^Mode: / })
+  expect(mode()).toHaveAccessibleName('Mode: Default. Click to change.')
+
+  loseConnection()
+
+  expect(mode()).toHaveAccessibleName('Mode: Trust All. Click to change.')
 })
 
 // The command palette replaces the slash list once the session has reported its capabilities.
@@ -85,7 +100,7 @@ it.each([
     },
   },
 ])('bypass always asks first ($from)', async ({ ready, choose }) => {
-  const sent = await openChat(ready, 'default')
+  const { sent } = await openChat(ready, 'default')
   const modeChanges = () => sent.filter((message) => message.type === 'set_mode')
   const chooseBypass = () => {
     fireEvent.change(screen.getByTestId('chat-input'), { target: { value: '/' } })

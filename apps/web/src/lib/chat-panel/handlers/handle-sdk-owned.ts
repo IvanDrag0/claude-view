@@ -4,7 +4,7 @@ import { connTransition } from '../modules/conn-health'
 import { metaTransition } from '../modules/meta'
 import { outboxTransition } from '../modules/outbox'
 import { turnTransition } from '../modules/turn'
-import type { ChatPanelStore, Command, RawEvent, TransitionResult } from '../types'
+import type { ChatPanelStore, Command, PanelState, RawEvent, TransitionResult } from '../types'
 
 /**
  * Merge server blocks (from accumulator) with existing blocks (from FETCH_HISTORY).
@@ -23,6 +23,30 @@ function mergeBlocks(
   const incomingIds = new Set(incoming.map((b) => b.id))
   const preserved = existing.filter((b) => !incomingIds.has(b.id))
   return [...preserved, ...incoming]
+}
+
+/**
+ * Leaves a chat whose connection is gone for good. Its mode is gone too: the next
+ * message starts the chat in the picked mode, so that is the one to show.
+ */
+function connectionLost(
+  store: ChatPanelStore,
+  p: Extract<PanelState, { phase: 'sdk_owned' }>,
+  error: string,
+): TransitionResult {
+  return [
+    {
+      ...store,
+      permissionMode: undefined,
+      panel: {
+        phase: 'recovering',
+        sessionId: p.sessionId,
+        blocks: p.blocks,
+        recovering: { kind: 'ws_fatal', error },
+      },
+    },
+    [{ cmd: 'CLOSE_SIDECAR_WS' }, { cmd: 'TOAST', message: error, variant: 'error' }],
+  ]
 }
 
 export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): TransitionResult {
@@ -241,19 +265,7 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
       }
       // Fatal WS close
       if (!result.stay && result.exit === 'ws_fatal') {
-        const wsError = result.error ?? 'WebSocket fatal'
-        return [
-          {
-            ...store,
-            panel: {
-              phase: 'recovering',
-              sessionId: p.sessionId,
-              blocks: p.blocks,
-              recovering: { kind: 'ws_fatal', error: wsError },
-            },
-          },
-          [{ cmd: 'CLOSE_SIDECAR_WS' }, { cmd: 'TOAST', message: wsError, variant: 'error' }],
-        ]
+        return connectionLost(store, p, result.error ?? 'WebSocket fatal')
       }
       return [store, []]
     }
@@ -283,19 +295,7 @@ export function handleSdkOwned(store: ChatPanelStore, event: RawEvent): Transiti
       }
       // Max retries exceeded → recovering
       if (!result.stay && result.exit === 'ws_fatal') {
-        const wsError = result.error ?? 'WebSocket fatal'
-        return [
-          {
-            ...store,
-            panel: {
-              phase: 'recovering',
-              sessionId: p.sessionId,
-              blocks: p.blocks,
-              recovering: { kind: 'ws_fatal', error: wsError },
-            },
-          },
-          [{ cmd: 'CLOSE_SIDECAR_WS' }, { cmd: 'TOAST', message: wsError, variant: 'error' }],
-        ]
+        return connectionLost(store, p, result.error ?? 'WebSocket fatal')
       }
       return [store, []]
     }
