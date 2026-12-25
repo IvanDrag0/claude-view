@@ -9,7 +9,7 @@ const zlib = require('zlib')
 const { classifyExit, superviseServer } = require('./supervise')
 
 const VERSION = require('./package.json').version
-const REPO = 'tombelieber/claude-view'
+const REPO = 'IvanDrag0/claude-view'
 const BINARY_NAME = process.platform === 'win32' ? 'claude-view.exe' : 'claude-view'
 
 // --- Platform detection ---
@@ -28,7 +28,7 @@ const platformInfo = PLATFORM_MAP[platformKey]
 if (!platformInfo) {
   console.error(
     `Error: Unsupported platform "${process.platform}" with architecture "${process.arch}".\n` +
-      `Supported: macOS (arm64, x64), Linux (arm64, x64), Windows (x64).`,
+      'Supported: macOS (arm64, x64), Linux (arm64, x64), Windows (x64).',
   )
   process.exit(1)
 }
@@ -77,17 +77,15 @@ function extractTarGz(buffer, destDir) {
 }
 
 function extractZip(buffer, destDir) {
-  // Use system tar on Windows 10+ (supports zip) or PowerShell as fallback
+  // The tar in Windows 10+ reads zip files. Use its full path, because the tar of Git Bash does not.
+  // Expand-Archive is no option: the default PowerShell script policy blocks it.
   fs.mkdirSync(destDir, { recursive: true })
   const tmpFile = path.join(os.tmpdir(), `claude-view-${Date.now()}.zip`)
   fs.writeFileSync(tmpFile, buffer)
   try {
     if (process.platform === 'win32') {
-      execFileSync(
-        'powershell',
-        ['-Command', `Expand-Archive -Force -Path '${tmpFile}' -DestinationPath '${destDir}'`],
-        { stdio: 'pipe' },
-      )
+      const tar = path.join(process.env.SystemRoot, 'System32', 'tar.exe')
+      execFileSync(tar, ['-xf', tmpFile, '-C', destDir], { stdio: 'pipe' })
     } else {
       execFileSync('unzip', ['-o', tmpFile, '-d', destDir], { stdio: 'pipe' })
     }
@@ -118,7 +116,7 @@ function verifyChecksum(buffer, expectedHash) {
   const crypto = require('crypto')
   const actualHash = crypto.createHash('sha256').update(buffer).digest('hex')
   if (actualHash !== expectedHash) {
-    console.error(`Checksum verification failed.`)
+    console.error('Checksum verification failed.')
     console.error(`  Expected: ${expectedHash}`)
     console.error(`  Actual:   ${actualHash}`)
     process.exit(1)
@@ -138,6 +136,16 @@ async function main() {
   }
 
   if (needsDownload) {
+    // Windows locks the file of a running program: stop before the old version is half deleted.
+    if (process.platform === 'win32' && fs.existsSync(binaryPath)) {
+      try {
+        fs.closeSync(fs.openSync(binaryPath, 'r+'))
+      } catch {
+        console.error('claude-view is still running. Stop it, then try again.')
+        process.exit(1)
+      }
+    }
+
     const url = `https://github.com/${REPO}/releases/download/v${VERSION}/${platformInfo.artifact}`
     console.log(`Downloading claude-view v${VERSION} for ${platformKey}...`)
 
@@ -200,7 +208,7 @@ async function main() {
   // Verify binary exists
   if (!fs.existsSync(binaryPath)) {
     console.error(`Error: Binary not found at ${binaryPath}`)
-    console.error('Try deleting ~/.claude-view/ and running again.')
+    console.error(`Try deleting ${cacheDir} and running again.`)
     process.exit(1)
   }
 
@@ -253,7 +261,7 @@ async function main() {
         const logDir = path.join(os.homedir(), '.claude-view', 'logs')
         console.error(
           `\nCheck ${path.join(logDir, 'crash-*.log')} for a panic backtrace, ` +
-            `or your system log for an out-of-memory (jetsam) kill.`,
+            'or your system log for an out-of-memory (jetsam) kill.',
         )
       }
 

@@ -14,7 +14,7 @@ test('an npm warning or download banner is not a binary version', () => {
   )
   assert.throws(() =>
     requireBinaryVersion(
-      { status: 0, stdout: 'npm warn package claude-view@0.45.1\nclaude-view 0.45.0\n' },
+      { status: 0, stdout: 'npm warn package @ivandrag0/claude-view@0.45.1\nclaude-view 0.45.0\n' },
       '0.45.1',
     ),
   )

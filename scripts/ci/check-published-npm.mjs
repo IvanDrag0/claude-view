@@ -38,7 +38,7 @@ export function checkPublishedNpm(version) {
     return result
   }
   try {
-    const binary = command('npx', ['--yes', `claude-view@${version}`, '--version'])
+    const binary = command('npx', ['--yes', `@ivandrag0/claude-view@${version}`, '--version'])
     requireBinaryVersion(binary, version)
     const plugin = command('npm', ['view', `@claude-view/plugin@${version}`, 'version'])
     if (plugin.error || plugin.status !== 0 || plugin.stdout.trim() !== version) {
