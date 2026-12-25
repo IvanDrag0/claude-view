@@ -4,7 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+const root = path.resolve(import.meta.dirname, '..')
 
 function createSchemaDb(t) {
   const db = new DatabaseSync(':memory:')

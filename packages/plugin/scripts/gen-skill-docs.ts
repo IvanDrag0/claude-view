@@ -21,7 +21,7 @@ import { HAND_WRITTEN_TAGS, makeToolName, SKIP_OPERATION_IDS, SSE_OPERATION_IDS 
 // Paths
 // ---------------------------------------------------------------------------
 
-const ROOT = dirname(dirname(new URL(import.meta.url).pathname))
+const ROOT = dirname(import.meta.dirname)
 const SPEC_PATH = join(ROOT, 'scripts', 'openapi.json')
 const PREAMBLE_PATH = join(ROOT, 'scripts', 'preamble.md')
 const SKILLS_DIR = join(ROOT, 'skills')

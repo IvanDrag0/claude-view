@@ -16,7 +16,7 @@ check() {
 check_json() {
   # --input-type=commonjs: required because package.json has "type": "module"
   # which makes node -e evaluate as ESM where require() is undefined
-  if ! node --input-type=commonjs -e "JSON.parse(require('fs').readFileSync('$PLUGIN_ROOT/$1','utf8'))" 2>/dev/null; then
+  if ! node --input-type=commonjs -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$PLUGIN_ROOT/$1" 2>/dev/null; then
     echo "FAIL: invalid JSON in $1"
     ERRORS=$((ERRORS + 1))
   else
