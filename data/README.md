@@ -2,7 +2,7 @@
 
 ## `anthropic-pricing.json`
 
-Static pricing table for Claude models. Embedded into the binary at compile time — no network dependency, no runtime fetch. Verified against [official Anthropic pricing](https://platform.claude.com/docs/en/docs/about-claude/pricing) on 2026-09-02.
+Static pricing table for Claude models. Embedded into the binary at compile time — no network dependency, no runtime fetch. Verified against [official Anthropic pricing](https://platform.claude.com/docs/en/docs/about-claude/pricing) on 2026-12-25.
 
 ### Architecture
 
@@ -108,14 +108,13 @@ When Anthropic updates pricing or launches a new model:
 3. Update `last_verified` to today's date
 4. Changing an existing model's *rates only* needs no Rust changes. **Adding a new
    model** also requires, in `crates/core/src/pricing/`: bump the entry count in
-   `loader.rs::test_load_pricing_parses_all_models`, add the id to `ACTIVE_MODELS`,
-   and — if it's a brand-new family (e.g. Fable) — add a `Family` variant + token in
-   `lookup.rs` so future point releases inherit the rate instead of showing "Unavailable".
+   `loader.rs::test_load_pricing_parses_all_models`, and add the id to
+   `ACTIVE_MODELS`. A version the table does not list has no price and shows "Unavailable".
 5. Rebuild and run the pricing tests
 
 ### Verification
 
-The pricing module's tests cover all models, tiering, aliases, cache savings, family-nearest fallback, and unpriced tracking:
+The pricing module's tests cover all models, tiering, aliases, cache savings, unlisted versions, and unpriced tracking:
 
 ```sh
 cargo test -p claude-view-core -- pricing

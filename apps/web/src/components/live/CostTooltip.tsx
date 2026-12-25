@@ -263,7 +263,7 @@ export function CostTooltip({
  * a staler date than the rates actually were), so the pairing is now enforced
  * by `__tests__/CostTooltip.pricing-date.test.ts`.
  */
-export const PRICING_LAST_VERIFIED = '2026-10-20'
+export const PRICING_LAST_VERIFIED = '2026-12-25'
 
 function CostRow({
   label,
