@@ -143,16 +143,20 @@ function getGroupKey(session: SessionInfo, groupBy: GroupBy): string {
 }
 
 /**
- * Get the start of week (Monday) for a given date.
- * Uses UTC to avoid timezone issues.
+ * Get the start of the user's local week (Monday) for a given date.
  */
 function getStartOfWeek(date: Date): Date {
-  const day = date.getUTCDay()
-  const diff = date.getUTCDate() - day + (day === 0 ? -6 : 1) // Adjust for Sunday
-  const monday = new Date(date)
-  monday.setUTCDate(diff)
-  monday.setUTCHours(0, 0, 0, 0)
-  return monday
+  const daysSinceMonday = (date.getDay() + 6) % 7
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysSinceMonday)
+}
+
+/**
+ * Parse a YYYY-MM-DD group key as a local date. `new Date(key)` would read it as UTC,
+ * which is the previous day west of UTC.
+ */
+function parseDayKey(key: string): Date {
+  const [year, month, day] = key.split('-').map(Number)
+  return new Date(year, month - 1, day)
 }
 
 /**
@@ -170,7 +174,7 @@ function formatGroupLabel(key: string, groupBy: GroupBy, stats: GroupStats): str
       return `${key} — ${stats.sessionCount} sessions · ${formatTokens(stats.totalTokens)} · ${stats.totalFiles} files`
 
     case 'day': {
-      const date = new Date(key)
+      const date = parseDayKey(key)
       const formatted = date.toLocaleDateString('en-US', {
         weekday: 'short',
         year: 'numeric',
@@ -181,7 +185,7 @@ function formatGroupLabel(key: string, groupBy: GroupBy, stats: GroupStats): str
     }
 
     case 'week': {
-      const date = new Date(key)
+      const date = parseDayKey(key)
       const formatted = date.toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',

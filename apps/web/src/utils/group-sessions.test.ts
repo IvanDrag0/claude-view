@@ -204,8 +204,8 @@ describe('groupSessions', () => {
 
   describe('day grouping', () => {
     it('groups sessions by day', () => {
-      const day1 = new Date('2026-01-15T10:00:00Z')
-      const day2 = new Date('2026-01-16T10:00:00Z')
+      const day1 = new Date(2026, 0, 15, 10)
+      const day2 = new Date(2026, 0, 16, 10)
 
       const sessions = [
         makeSession({
@@ -239,15 +239,15 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-10').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 10).getTime() / 1000),
         }),
         makeSession({
           id: 's2',
-          modifiedAt: Math.floor(new Date('2026-01-15').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 15).getTime() / 1000),
         }),
         makeSession({
           id: 's3',
-          modifiedAt: Math.floor(new Date('2026-01-12').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 12).getTime() / 1000),
         }),
       ]
 
@@ -260,11 +260,11 @@ describe('groupSessions', () => {
   describe('week grouping', () => {
     it('groups sessions by week (Monday start)', () => {
       // Jan 13, 2026 is a Tuesday - week starts on Monday Jan 12
-      const tue = new Date('2026-01-13T10:00:00Z')
+      const tue = new Date(2026, 0, 13, 10)
       // Jan 14, 2026 is a Wednesday - same week
-      const wed = new Date('2026-01-14T10:00:00Z')
+      const wed = new Date(2026, 0, 14, 10)
       // Jan 20, 2026 is a Tuesday - next week (starts Monday Jan 19)
-      const nextTue = new Date('2026-01-20T10:00:00Z')
+      const nextTue = new Date(2026, 0, 20, 10)
 
       const sessions = [
         makeSession({
@@ -299,15 +299,15 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-13').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 13).getTime() / 1000),
         }), // Week of Jan 12
         makeSession({
           id: 's2',
-          modifiedAt: Math.floor(new Date('2026-01-27').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 27).getTime() / 1000),
         }), // Week of Jan 26
         makeSession({
           id: 's3',
-          modifiedAt: Math.floor(new Date('2026-01-20').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 20).getTime() / 1000),
         }), // Week of Jan 19
       ]
 
@@ -322,17 +322,17 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-05').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 5).getTime() / 1000),
           filesEditedCount: 5,
         }),
         makeSession({
           id: 's2',
-          modifiedAt: Math.floor(new Date('2026-02-10').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 1, 10).getTime() / 1000),
           filesEditedCount: 10,
         }),
         makeSession({
           id: 's3',
-          modifiedAt: Math.floor(new Date('2026-01-25').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 25).getTime() / 1000),
           filesEditedCount: 3,
         }),
       ]
@@ -351,15 +351,15 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-15').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 15).getTime() / 1000),
         }),
         makeSession({
           id: 's2',
-          modifiedAt: Math.floor(new Date('2026-03-15').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 2, 15).getTime() / 1000),
         }),
         makeSession({
           id: 's3',
-          modifiedAt: Math.floor(new Date('2026-02-15').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 1, 15).getTime() / 1000),
         }),
       ]
 
@@ -451,7 +451,7 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-15T10:00:00Z').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 15, 10).getTime() / 1000),
         }),
       ]
 
@@ -465,7 +465,7 @@ describe('groupSessions', () => {
       const sessions = [
         makeSession({
           id: 's1',
-          modifiedAt: Math.floor(new Date('2026-01-15T10:00:00Z').getTime() / 1000),
+          modifiedAt: Math.floor(new Date(2026, 0, 15, 10).getTime() / 1000),
         }),
       ]
 
