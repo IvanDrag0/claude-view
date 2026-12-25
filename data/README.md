@@ -99,6 +99,10 @@ All rates are in **USD per million tokens** (same units as the official pricing 
 - **`null`** — Flat pricing across the full context window. (Opus 4.6, Sonnet 4.6: 1M context at standard rates.)
 - **`{ threshold, ... }`** — Tokens above `threshold` in a single API request are charged at premium rates. (Sonnet 4.5/4: 2x above 200k.)
 
+### `long_prompt_pricing`
+
+- **`{ threshold, rates }`** - A request whose prompt (input, cache reads and cache writes) is over `threshold` tokens is billed entirely at `rates`. (Haiku 5.5: 5x above 100k.)
+
 ### How to update
 
 When Anthropic updates pricing or launches a new model:

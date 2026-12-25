@@ -62,6 +62,19 @@ pub(crate) fn per_model_tokens(turns: &[claude_view_core::RawTurn]) -> HashMap<&
     models
 }
 
+/// Token usage of one turn (one API request).
+pub(crate) fn turn_tokens(turn: &claude_view_core::RawTurn) -> TokenUsage {
+    TokenUsage {
+        input_tokens: turn.input_tokens.unwrap_or(0),
+        output_tokens: turn.output_tokens.unwrap_or(0),
+        cache_read_tokens: turn.cache_read_tokens.unwrap_or(0),
+        cache_creation_tokens: turn.cache_creation_tokens.unwrap_or(0),
+        cache_creation_5m_tokens: turn.cache_creation_5m_tokens.unwrap_or(0),
+        cache_creation_1hr_tokens: turn.cache_creation_1hr_tokens.unwrap_or(0),
+        total_tokens: 0,
+    }
+}
+
 /// Compute total cost by summing per-turn costs (each turn = one API call).
 /// This avoids inflating cost by applying 200k tiered pricing to cumulative tokens.
 /// Returns `None` if any turn had tokens for an unpriced model.
@@ -72,15 +85,7 @@ pub(crate) fn calculate_per_turn_cost(
     let mut total = 0.0;
     let mut has_unpriced_usage = false;
     for turn in turns {
-        let tokens = TokenUsage {
-            input_tokens: turn.input_tokens.unwrap_or(0),
-            output_tokens: turn.output_tokens.unwrap_or(0),
-            cache_read_tokens: turn.cache_read_tokens.unwrap_or(0),
-            cache_creation_tokens: turn.cache_creation_tokens.unwrap_or(0),
-            cache_creation_5m_tokens: turn.cache_creation_5m_tokens.unwrap_or(0),
-            cache_creation_1hr_tokens: turn.cache_creation_1hr_tokens.unwrap_or(0),
-            total_tokens: 0,
-        };
+        let tokens = turn_tokens(turn);
         let turn_cost = calculate_cost(&tokens, Some(&turn.model_id), pricing);
         total += turn_cost.total_usd;
         has_unpriced_usage |= turn_cost.has_unpriced_usage;

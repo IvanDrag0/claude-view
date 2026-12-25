@@ -15,6 +15,7 @@ use crate::Database;
 
 use super::pipeline::build_index_hints;
 use super::types::IndexHints;
+use super::usage::fill_missing_usage;
 
 /// Startup scan: parse (parallel) -> SQLite write (chunked) -> finalization.
 ///
@@ -126,6 +127,7 @@ where
     .await?;
 
     if indexed_sessions.is_empty() {
+        fill_usage(db).await;
         return Ok((0, skipped_count));
     }
 
@@ -168,8 +170,16 @@ where
         &integrity,
     )
     .await;
+    fill_usage(db).await;
 
     Ok((indexed_count, skipped_count))
+}
+
+/// [`fill_missing_usage`], where a failure does not fail the scan.
+async fn fill_usage(db: &Database) {
+    if let Err(e) = fill_missing_usage(db).await {
+        tracing::warn!(error = %e, "Filling missing usage failed; the next scan retries");
+    }
 }
 
 /// Read one session again (its transcript and its agents) and store it.

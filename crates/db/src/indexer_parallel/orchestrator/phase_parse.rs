@@ -16,6 +16,7 @@ use super::super::cost::*;
 use super::super::helpers::*;
 use super::super::parser::*;
 use super::super::types::*;
+use super::super::usage::usage_rows;
 
 /// Spawn parallel parse tasks for all discovered `.jsonl` files.
 ///
@@ -178,6 +179,12 @@ where
             }
             let scanned = ScannedSession {
                 line_count: session.diagnostics.lines_total,
+                usage: usage_rows(
+                    &parse_result.turns,
+                    &parse_result.raw_invocations,
+                    session.parsed.last_message_at,
+                    &pricing,
+                ),
                 session,
                 invocation_counts,
             };

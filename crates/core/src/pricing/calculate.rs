@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use super::lookup::lookup_pricing;
 use super::types::{CostBreakdown, ModelPricing, TokenBreakdown, TokenUsage};
 
-/// Calculate cost for a token snapshot using model-specific pricing.
+/// Calculate cost for one API request using model-specific pricing. Do not pass summed
+/// requests: the length of the prompt can change the rates ([`calculate_cost_of_sum`]).
 ///
 /// If `model` is `None` or not found, USD is left at zero and tokens are
 /// recorded as unpriced (never converted using synthetic fallback rates).
@@ -12,8 +13,37 @@ pub fn calculate_cost(
     model: Option<&str>,
     pricing: &HashMap<String, ModelPricing>,
 ) -> CostBreakdown {
-    let model_pricing = model.and_then(|m| lookup_pricing(m, pricing));
+    let prompt_tokens =
+        tokens.input_tokens + tokens.cache_read_tokens + tokens.cache_creation_tokens;
+    let model_pricing =
+        model
+            .and_then(|m| lookup_pricing(m, pricing))
+            .map(|mp| match &mp.long_prompt {
+                Some(long) if prompt_tokens > long.threshold => &*long.rates,
+                _ => mp,
+            });
+    cost_at_rates(tokens, model_pricing)
+}
 
+/// Calculate cost for the summed tokens of many requests at the model's normal rates.
+/// A sum does not say how long each prompt was, so no long-prompt rate applies.
+pub fn calculate_cost_of_sum(
+    tokens: &TokenUsage,
+    model: &str,
+    pricing: &HashMap<String, ModelPricing>,
+) -> CostBreakdown {
+    let normal = lookup_pricing(model, pricing).map(|mp| ModelPricing {
+        input_cost_per_token_above_200k: None,
+        output_cost_per_token_above_200k: None,
+        cache_creation_cost_per_token_above_200k: None,
+        cache_read_cost_per_token_above_200k: None,
+        long_prompt: None,
+        ..mp.clone()
+    });
+    cost_at_rates(tokens, normal.as_ref())
+}
+
+fn cost_at_rates(tokens: &TokenUsage, model_pricing: Option<&ModelPricing>) -> CostBreakdown {
     match model_pricing {
         Some(mp) => {
             let input_cost_usd = tiered_cost(

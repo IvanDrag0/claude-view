@@ -6,9 +6,12 @@
 // error/retry entries.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use crate::block_types::*;
-use crate::pricing::{self, TokenUsage};
+use crate::pricing::{self, PricingTable, TokenUsage};
+
+static PRICING: LazyLock<PricingTable> = LazyLock::new(pricing::load_pricing);
 
 /// Accumulates data for a TurnBoundaryBlock across multiple JSONL entries.
 pub struct TurnBoundaryAccumulator {
@@ -17,6 +20,8 @@ pub struct TurnBoundaryAccumulator {
     /// Per-model accumulated tokens. Typed so cache_creation 5m/1h breakdown
     /// flows all the way through to `pricing::calculate_cost()`.
     model_usage: HashMap<String, TokenUsage>,
+    /// Each request is priced by itself: the length of its prompt can change the rates.
+    total_cost_usd: f64,
     duration_ms: Option<u64>,
     stop_reason: Option<String>,
     hook_summary: Option<serde_json::Value>,
@@ -45,6 +50,7 @@ impl TurnBoundaryAccumulator {
         Self {
             total_usage: TokenUsage::default(),
             model_usage: HashMap::new(),
+            total_cost_usd: 0.0,
             duration_ms: None,
             stop_reason: None,
             hook_summary: None,
@@ -61,7 +67,7 @@ impl TurnBoundaryAccumulator {
         }
     }
 
-    /// Add typed token usage for a model. Accumulates into both the total-usage
+    /// Add the typed token usage of one request to a model. Accumulates into both the total-usage
     /// summary (across models) and per-model usage. Typed `TokenUsage` means
     /// cache_creation 5m/1h breakdown is preserved end-to-end (fix for the
     /// 1hr-caching cost drift bug).
@@ -69,6 +75,7 @@ impl TurnBoundaryAccumulator {
         add_tokens(&mut self.total_usage, tokens);
         let entry = self.model_usage.entry(model.to_string()).or_default();
         add_tokens(entry, tokens);
+        self.total_cost_usd += pricing::calculate_cost(tokens, Some(model), &PRICING).total_usd;
     }
 
     /// Get accumulated usage (total, per-model).
@@ -137,12 +144,11 @@ impl TurnBoundaryAccumulator {
     /// Build a complete TurnBoundaryBlock (when we have both duration + hook summary).
     pub fn build(&self, id: String) -> Option<TurnBoundaryBlock> {
         let duration_ms = self.duration_ms?;
-        let total_cost_usd = self.compute_total_cost();
 
         Some(TurnBoundaryBlock {
             id,
             success: !self.has_error && self.hook_summary.is_some(),
-            total_cost_usd,
+            total_cost_usd: self.total_cost_usd,
             num_turns: self.num_turns,
             duration_ms,
             duration_api_ms: self.duration_api_ms,
@@ -170,12 +176,10 @@ impl TurnBoundaryAccumulator {
             return None;
         }
 
-        let total_cost_usd = self.compute_total_cost();
-
         Some(TurnBoundaryBlock {
             id,
             success: false, // partial = not successful
-            total_cost_usd,
+            total_cost_usd: self.total_cost_usd,
             num_turns: self.num_turns,
             duration_ms,
             duration_api_ms: self.duration_api_ms,
@@ -194,26 +198,11 @@ impl TurnBoundaryAccumulator {
         })
     }
 
-    /// Compute the total cost by running `pricing::calculate_cost()` per-model
-    /// with the typed `TokenUsage` that carries the 5m/1h breakdown.
-    ///
-    /// This replaces the previous private `calculate_cost()` method which hardcoded
-    /// 5m/1h tokens to 0, producing a ~37.5% undercharge whenever Claude Code used
-    /// 1-hour caching (its default).
-    fn compute_total_cost(&self) -> f64 {
-        let pricing_table = pricing::load_pricing();
-        self.model_usage
-            .iter()
-            .map(|(model, tokens)| {
-                pricing::calculate_cost(tokens, Some(model.as_str()), &pricing_table).total_usd
-            })
-            .sum()
-    }
-
     /// Reset for next turn.
     pub fn reset(&mut self) {
         self.total_usage = TokenUsage::default();
         self.model_usage.clear();
+        self.total_cost_usd = 0.0;
         self.duration_ms = None;
         self.stop_reason = None;
         self.hook_summary = None;
@@ -478,6 +467,20 @@ mod tests {
         assert!(
             (block.total_cost_usd - 1.625).abs() < 0.001,
             "expected $1.625 (mixed rates), got ${}",
+            block.total_cost_usd
+        );
+    }
+
+    #[test]
+    fn short_haiku_requests_of_a_turn_are_not_priced_as_one_long_prompt() {
+        let mut acc = TurnBoundaryAccumulator::new();
+        for _ in 0..2 {
+            acc.add_usage("claude-haiku-5-5", &tokens(60_000, 0, 0, 0));
+        }
+        let block = acc.build_partial("tb-1".into()).unwrap();
+        assert!(
+            (block.total_cost_usd - 0.012).abs() < 1e-9,
+            "got ${}",
             block.total_cost_usd
         );
     }

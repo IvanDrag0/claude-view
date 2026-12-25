@@ -529,4 +529,27 @@ CREATE VIEW valid_sessions AS
   LEFT JOIN session_flags sf ON sf.session_id = ss.session_id
   WHERE ss.is_sidechain = 0 AND sf.archived_at IS NULL;
 COMMIT;"#,
+    // What a session used, by 15-minute step and model. `usage_at` is the start
+    // of the step in unix seconds. Changed lines are on a row with an empty
+    // `model_id`. The costs are NULL when the model has no price.
+    r#"BEGIN;
+CREATE TABLE IF NOT EXISTS session_usage (
+    session_id              TEXT    NOT NULL REFERENCES session_stats(session_id) ON DELETE CASCADE,
+    usage_at                INTEGER NOT NULL,
+    model_id                TEXT    NOT NULL,
+    input_tokens            INTEGER NOT NULL DEFAULT 0,
+    output_tokens           INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens       INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens   INTEGER NOT NULL DEFAULT 0,
+    input_cost_usd          REAL,
+    output_cost_usd         REAL,
+    cache_read_cost_usd     REAL,
+    cache_creation_cost_usd REAL,
+    cache_savings_usd       REAL,
+    ai_lines_added          INTEGER NOT NULL DEFAULT 0,
+    ai_lines_removed        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, usage_at, model_id)
+);
+CREATE INDEX IF NOT EXISTS idx_session_usage_at ON session_usage(usage_at);
+COMMIT;"#,
 ];
