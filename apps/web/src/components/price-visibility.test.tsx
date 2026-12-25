@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { SessionInfo } from '../hooks/use-projects'
 import { useAppStore } from '../store/app-store'
+import { WarningBanner } from './contributions/WarningBanner'
 import { ReportCard } from './reports/ReportCard'
 import { SessionCard } from './SessionCard'
 import { TokenCostSummary } from './TokenCostSummary'
@@ -48,6 +49,7 @@ function renderedText(showPrices: boolean): string {
     <QueryClientProvider client={new QueryClient()}>
       <SessionCard session={session} />
       <TokenCostSummary />
+      <WarningBanner warnings={[{ code: 'UnpricedModels', message: 'Cost excludes model x' }]} />
       <ReportCard
         label="Today"
         dateStart="2026-01-01"
@@ -63,7 +65,7 @@ function renderedText(showPrices: boolean): string {
 
 it('history and dashboard hide prices', () => {
   // The session row draws its dollar sign as an icon, so look for the amounts too.
-  const amounts = ['11.11', '$22.22', '$33.33']
+  const amounts = ['11.11', '$22.22', '$33.33', 'Cost excludes']
 
   const withPrices = renderedText(true)
   for (const amount of amounts) expect(withPrices).toContain(amount)
