@@ -35,7 +35,7 @@
   ],
   "sizeRatchetFile": "tools/size-ratchet.json",
   "sizeRatchetSkipTests": true,
-  "allowedCloudWorkflows": [".github/workflows/release.yml"],
+  "allowedCloudWorkflows": [".github/workflows/release.yml", ".github/workflows/test.yml"],
   "privacy": {
     "enabled": true,
     "ignorePaths": [
