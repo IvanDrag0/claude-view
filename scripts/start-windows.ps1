@@ -32,17 +32,13 @@ try {
         foreach ($tool in 'git', 'node', 'bun', 'cargo') {
             if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is not on PATH" }
         }
-        # A plain `bash` can be the WSL one, so use the one that belongs to Git.
-        $gitRoot = (git --exec-path) -replace '[\\/](mingw|clangarm)\w+[\\/].*$', ''
-        $bash = Join-Path $gitRoot 'bin\bash.exe'
-        if (-not (Test-Path $bash)) { throw "Git Bash not found at $bash" }
 
         if (-not (Test-Path 'node_modules')) {
             Invoke-Step 'Install packages' { bun install --frozen-lockfile --ignore-scripts }
         }
         Invoke-Step 'Build the chat helper' { bun run build:sidecar }
         Invoke-Step 'Build the web app' { bunx turbo build --filter=@claude-view/web }
-        Invoke-Step 'Build the server' { & $bash scripts/cq build --release -p claude-view-server }
+        Invoke-Step 'Build the server' { node tools/bash.mts scripts/cq build --release -p claude-view-server }
     }
     if ($BuildOnly) { return }
     if (-not (Test-Path $server)) { throw 'No build found. Run this script without -NoBuild first.' }

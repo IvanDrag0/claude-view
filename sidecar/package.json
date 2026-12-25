@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bash scripts/dev-watch.sh",
+    "dev": "node ../tools/bash.mts scripts/dev-watch.sh",
     "build": "node ./scripts/build.mjs",
     "start": "node dist/index.js",
     "test": "vitest run",
