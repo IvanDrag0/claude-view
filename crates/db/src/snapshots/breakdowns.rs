@@ -13,9 +13,9 @@ use jiff::ZonedDateTime;
 impl Database {
     /// Get model breakdown statistics for a time range.
     ///
-    /// Tokens and cost are summed from `session_usage`. Session-level
-    /// editing metrics (lines, reedits, files edited) are attributed by
-    /// `primary_model` to preserve existing line/re-edit summaries.
+    /// Tokens, cost and changed lines are summed from `session_usage`, on the
+    /// day of the request or edit. Editing metrics (lines, reedits, files
+    /// edited) are attributed by the session's `primary_model`.
     pub async fn get_model_breakdown(
         &self,
         range: TimeRange,
@@ -31,7 +31,7 @@ impl Database {
             r#"
             SELECT
               u.model_id,
-              COUNT(DISTINCT u.session_id),
+              COUNT(DISTINCT CASE WHEN date(s.last_message_at, 'unixepoch', 'localtime') BETWEEN ?1 AND ?2 THEN u.session_id END),
               SUM(u.input_tokens),
               SUM(u.output_tokens),
               SUM(u.cache_read_tokens),
@@ -40,8 +40,8 @@ impl Database {
             FROM session_usage u
             JOIN valid_sessions s ON s.id = u.session_id
             WHERE u.model_id <> ''
-              AND date(s.last_message_at, 'unixepoch', 'localtime') >= ?1
-              AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
+              AND u.usage_at >= unixepoch(?1, 'utc')
+              AND u.usage_at < unixepoch(?2, '+1 day', 'utc')
               AND (?3 IS NULL OR s.project_id = ?3 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
               AND (?4 IS NULL OR s.git_branch = ?4)
             GROUP BY u.model_id
@@ -54,11 +54,10 @@ impl Database {
         .fetch_all(self.pool())
         .await?;
 
-        let rows: Vec<(Option<String>, i64, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
             r#"
             SELECT
               s.primary_model,
-              COALESCE(s.ai_lines_added + s.ai_lines_removed, 0) AS lines,
               COALESCE(s.reedited_files_count, 0) AS reedited,
               COALESCE(s.files_edited_count, 0) AS files_edited
             FROM valid_sessions s
@@ -66,6 +65,27 @@ impl Database {
               AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
               AND (?3 IS NULL OR s.project_id = ?3 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
               AND (?4 IS NULL OR s.git_branch = ?4)
+            "#,
+        )
+        .bind(&from)
+        .bind(&to)
+        .bind(project_id)
+        .bind(branch)
+        .fetch_all(self.pool())
+        .await?;
+
+        let lines: Vec<(String, i64)> = sqlx::query_as(
+            r#"
+            SELECT s.primary_model, SUM(u.ai_lines_added + u.ai_lines_removed)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.ai_lines_added + u.ai_lines_removed > 0
+              AND s.primary_model IS NOT NULL
+              AND u.usage_at >= unixepoch(?1, 'utc')
+              AND u.usage_at < unixepoch(?2, '+1 day', 'utc')
+              AND (?3 IS NULL OR s.project_id = ?3 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
+              AND (?4 IS NULL OR s.git_branch = ?4)
+            GROUP BY s.primary_model
             "#,
         )
         .bind(&from)
@@ -104,15 +124,18 @@ impl Database {
                 },
             );
         }
-        for (primary_model, lines, reedited, files_edited) in rows {
+        // Without usage it costs nothing, which is not the same as no price.
+        let without_usage = || ModelAgg {
+            cost_usd: Some(0.0),
+            ..Default::default()
+        };
+        for (model, lines) in lines {
+            by_model.entry(model).or_insert_with(without_usage).lines = lines;
+        }
+        for (primary_model, reedited, files_edited) in rows {
             if let Some(model) = primary_model {
-                // Without usage it costs nothing, which is not the same as no price.
-                let agg = by_model.entry(model).or_insert_with(|| ModelAgg {
-                    cost_usd: Some(0.0),
-                    ..Default::default()
-                });
+                let agg = by_model.entry(model).or_insert_with(without_usage);
                 agg.sessions_primary += 1;
-                agg.lines += lines;
                 agg.reedited += reedited;
                 agg.files_edited += files_edited;
             }
@@ -171,6 +194,7 @@ impl Database {
                 || m.output_tokens != 0
                 || m.cache_read_tokens != 0
                 || m.cache_creation_tokens != 0
+                || m.lines != 0
                 || m.sessions > 0
         });
         Ok(stats)

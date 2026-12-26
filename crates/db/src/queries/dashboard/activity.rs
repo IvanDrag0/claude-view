@@ -1,6 +1,8 @@
 // crates/db/src/queries/dashboard/activity.rs
 // Activity histogram and rich activity aggregation queries.
 
+use std::collections::HashMap;
+
 use super::types::{ActivityPoint, ActivitySummaryRow, ProjectActivityRow, RichActivityResponse};
 use crate::{Database, DbResult};
 
@@ -117,13 +119,34 @@ impl Database {
                      THEN REPLACE(REPLACE(git_root, RTRIM(git_root, REPLACE(git_root, '/', '')), ''), '/', '') \
                      ELSE COALESCE(project_display_name, project_id) END AS display_name, \
                 COUNT(*) AS session_count, \
-                COALESCE(SUM(duration_seconds), 0) AS total_seconds, \
-                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd \
+                COALESCE(SUM(duration_seconds), 0) AS total_seconds \
              FROM valid_sessions WHERE {where_clause} \
              GROUP BY effective_path ORDER BY session_count DESC LIMIT 20"
         );
+        // The cost counts on the day it was used, whatever day the session ended.
+        let cost_sql = "SELECT \
+                COALESCE(NULLIF(git_root, ''), NULLIF(project_path, ''), project_id), \
+                COALESCE(SUM(input_cost_usd + output_cost_usd + cache_read_cost_usd \
+                             + cache_creation_cost_usd), 0.0) \
+             FROM session_usage JOIN valid_sessions ON id = session_id \
+             WHERE usage_at > 0 \
+               AND (?1 IS NULL OR usage_at >= ?1) \
+               AND (?2 IS NULL OR usage_at <= ?2) \
+               AND (?3 IS NULL OR project_id = ?3 OR NULLIF(git_root, '') = ?3 \
+                    OR NULLIF(project_path, '') = ?3) \
+               AND (?4 IS NULL OR git_branch = ?4) \
+             GROUP BY 1";
+        let costs: HashMap<String, f64> = sqlx::query_as::<_, (String, f64)>(cost_sql)
+            .bind(time_after)
+            .bind(time_before)
+            .bind(project)
+            .bind(branch)
+            .fetch_all(self.pool())
+            .await?
+            .into_iter()
+            .collect();
         let projects: Vec<ProjectActivityRow> =
-            sqlx::query_as::<_, (String, String, i64, i64, f64)>(sqlx::AssertSqlSafe(proj_sql))
+            sqlx::query_as::<_, (String, String, i64, i64)>(sqlx::AssertSqlSafe(proj_sql))
                 .bind(time_after)
                 .bind(time_before)
                 .bind(project)
@@ -131,12 +154,12 @@ impl Database {
                 .fetch_all(self.pool())
                 .await?
                 .into_iter()
-                .map(|(path, name, count, secs, cost)| ProjectActivityRow {
+                .map(|(path, name, count, secs)| ProjectActivityRow {
+                    total_cost_usd: costs.get(&path).copied().unwrap_or(0.0),
                     project_path: path,
                     display_name: name,
                     session_count: count,
                     total_seconds: secs,
-                    total_cost_usd: cost,
                 })
                 .collect();
 

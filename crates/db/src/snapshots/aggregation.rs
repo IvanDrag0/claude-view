@@ -1,7 +1,7 @@
 // crates/db/src/snapshots/aggregation.rs
 //! Snapshot CRUD and aggregated contribution queries.
 
-use super::helpers::usd_opt_to_cents;
+use super::helpers::usd_to_cents;
 use super::types::{AggregatedContributions, TimeRange};
 use crate::{Database, DbResult};
 use jiff::ZonedDateTime;
@@ -169,18 +169,15 @@ impl Database {
     ) -> DbResult<AggregatedContributions> {
         let today = ZonedDateTime::now().strftime("%Y-%m-%d").to_string();
         let today_start = format!("{} 00:00:00", today);
+        let usage = self.usage_total(&today, &today, project_id, branch).await?;
 
-        let row: (i64, i64, i64, i64, i64, i64, Option<f64>) = if let Some(pid) = project_id {
+        let row: (i64, i64, i64) = if let Some(pid) = project_id {
             sqlx::query_as(
                 r#"
                 SELECT
                     COUNT(*) as sessions_count,
-                    COALESCE(SUM(ai_lines_added), 0) as ai_lines_added,
-                    COALESCE(SUM(ai_lines_removed), 0) as ai_lines_removed,
-                    COALESCE(SUM(total_input_tokens + total_output_tokens), 0) as tokens_used,
                     COALESCE(SUM(user_prompt_count), 0) as prompts,
-                    COALESCE(SUM(files_edited_count), 0) as files_edited_count,
-                    SUM(total_cost_usd) as total_cost_usd
+                    COALESCE(SUM(files_edited_count), 0) as files_edited_count
                 FROM valid_sessions
                 WHERE (project_id = ?1 OR (git_root IS NOT NULL AND git_root <> '' AND git_root = ?1) OR (project_path IS NOT NULL AND project_path <> '' AND project_path = ?1))
                   AND datetime(last_message_at, 'unixepoch', 'localtime') >= ?2
@@ -197,12 +194,8 @@ impl Database {
                 r#"
                 SELECT
                     COUNT(*) as sessions_count,
-                    COALESCE(SUM(ai_lines_added), 0) as ai_lines_added,
-                    COALESCE(SUM(ai_lines_removed), 0) as ai_lines_removed,
-                    COALESCE(SUM(total_input_tokens + total_output_tokens), 0) as tokens_used,
                     COALESCE(SUM(user_prompt_count), 0) as prompts,
-                    COALESCE(SUM(files_edited_count), 0) as files_edited_count,
-                    SUM(total_cost_usd) as total_cost_usd
+                    COALESCE(SUM(files_edited_count), 0) as files_edited_count
                 FROM valid_sessions
                 WHERE datetime(last_message_at, 'unixepoch', 'localtime') >= ?1
                   AND (?2 IS NULL OR git_branch = ?2)
@@ -259,18 +252,16 @@ impl Database {
             .await?
         };
 
-        let cost_cents = usd_opt_to_cents(row.6, row.0);
-
         Ok(AggregatedContributions {
             sessions_count: row.0,
-            ai_lines_added: row.1,
-            ai_lines_removed: row.2,
+            ai_lines_added: usage.lines_added,
+            ai_lines_removed: usage.lines_removed,
             commits_count,
             commit_insertions,
             commit_deletions,
-            tokens_used: row.3,
-            cost_cents,
-            files_edited_count: row.5,
+            tokens_used: usage.tokens_used,
+            cost_cents: usd_to_cents(usage.cost_usd),
+            files_edited_count: row.2,
         })
     }
 }

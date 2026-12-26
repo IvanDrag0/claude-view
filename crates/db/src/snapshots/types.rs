@@ -143,6 +143,21 @@ pub struct DailyTrendPoint {
     pub cost_cents: i64,
 }
 
+impl DailyTrendPoint {
+    /// A day on which nothing happened.
+    pub(crate) fn empty(date: String) -> Self {
+        Self {
+            date,
+            lines_added: 0,
+            lines_removed: 0,
+            commits: 0,
+            sessions: 0,
+            tokens_used: 0,
+            cost_cents: 0,
+        }
+    }
+}
+
 /// Model usage breakdown.
 #[derive(Debug, Clone, Serialize, TS, utoipa::ToSchema)]
 #[cfg_attr(feature = "codegen", ts(export))]
