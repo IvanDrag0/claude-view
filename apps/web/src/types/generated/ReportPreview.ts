@@ -9,7 +9,7 @@ export type ReportPreview = {
   projectCount: number
   totalDurationSecs: number
   /**
-   * Sum of priced session costs only (sessions with NULL total_cost_usd are excluded).
+   * Cost of the usage in range; usage of a model without a price is left out.
    */
   totalCostCents: number
   /**

@@ -330,15 +330,12 @@ pub async fn get_benchmarks(
         .timestamp()
         .as_second();
 
-    let report_row: (i64, i64, i64, Option<f64>, i64) = sqlx::query_as(
+    let report_row: (i64, i64) = sqlx::query_as(
         r#"
         SELECT COUNT(*),
                (SELECT COUNT(DISTINCT sc.commit_hash) FROM session_commits sc
                 INNER JOIN valid_sessions s2 ON sc.session_id = s2.id
-                WHERE s2.last_message_at >= ?1),
-               COALESCE(SUM(total_input_tokens + total_output_tokens), 0),
-               SUM(total_cost_usd),
-               SUM(CASE WHEN total_cost_usd IS NULL THEN 1 ELSE 0 END)
+                WHERE s2.last_message_at >= ?1)
         FROM valid_sessions WHERE last_message_at >= ?1
         "#,
     )
@@ -347,11 +344,25 @@ pub async fn get_benchmarks(
     .await
     .map_err(|e| ApiError::Internal(format!("Failed to compute report summary: {}", e)))?;
 
+    let (total_cost_usd, has_unpriced_usage): (Option<f64>, bool) = sqlx::query_as(
+        r#"
+        SELECT SUM(u.input_cost_usd + u.output_cost_usd
+                   + u.cache_read_cost_usd + u.cache_creation_cost_usd),
+               COALESCE(MAX(u.input_cost_usd IS NULL
+                            AND u.input_tokens + u.output_tokens
+                                + u.cache_read_tokens + u.cache_creation_tokens > 0), 0)
+        FROM session_usage u
+        JOIN valid_sessions s ON s.id = u.session_id
+        WHERE u.usage_at >= ?1
+        "#,
+    )
+    .bind(current_month_start)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| ApiError::Internal(format!("Failed to compute report cost: {}", e)))?;
+
     let report_session_count = report_row.0 as u32;
     let report_commit_count = report_row.1 as u32;
-    let _total_tokens = report_row.2;
-    let total_cost_usd = report_row.3;
-    let has_unpriced_usage = report_row.4 > 0;
 
     let month_name = format!(
         "{} {}",

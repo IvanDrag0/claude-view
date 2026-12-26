@@ -12557,7 +12557,7 @@
           "totalCostCents": {
             "type": "integer",
             "format": "int64",
-            "description": "Sum of priced session costs only (sessions with NULL total_cost_usd are excluded)."
+            "description": "Cost of the usage in range; usage of a model without a price is left out."
           },
           "totalDurationSecs": {
             "type": "integer",

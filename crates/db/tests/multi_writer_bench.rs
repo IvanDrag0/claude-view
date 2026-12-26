@@ -236,7 +236,7 @@ async fn writer_loop(
                 git_branch: Some("main".to_string()),
                 primary_model: Some("claude-opus-4-7".to_string()),
                 observed_at: ts,
-                total_tokens: (op_idx as i64) * 50,
+                tokens_by_day: vec![(ts - ts % 86_400, (op_idx as i64) * 50)],
                 prompt_count: 0,
                 duration_ms: 0,
             };

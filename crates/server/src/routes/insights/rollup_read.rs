@@ -15,7 +15,7 @@
 //! (`CLAUDE_VIEW_USE_LEGACY_STATS_READ`) was retired in CQRS Phase 7.g
 //! once rollup coverage was complete.
 
-use claude_view_core::EffectiveRangeMeta;
+use claude_view_core::{EffectiveRangeMeta, EffectiveRangeSource};
 use claude_view_stats_rollup::Bucket;
 
 /// Hard cap on rows returned after sort + limit. Bounds response size
@@ -92,5 +92,11 @@ pub fn resolved_range_to_unix(range: &EffectiveRangeMeta) -> (i64, i64) {
     // Rollup queries use half-open `[start, end)` — our callers treat
     // `to` as inclusive-end like the legacy shape, so add one second
     // so the last-day rollup bucket is not clipped.
-    (range.from, range.to + 1)
+    //
+    // All time starts at the oldest last message, but tokens count from the first one.
+    let from = match range.source {
+        EffectiveRangeSource::DefaultAllTime => 0,
+        _ => range.from,
+    };
+    (from, range.to + 1)
 }

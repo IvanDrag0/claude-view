@@ -178,7 +178,7 @@ async fn appends_do_not_inflate_rollups() {
 
     assert_eq!(
         daily_totals(&db).await,
-        [day("2026-04-18", 1, 100), day("2026-04-19", 1, 130)]
+        [day("2026-04-18", 1, 220), day("2026-04-19", 1, 10)]
     );
     let incremental = rollups(&db).await;
     full_rebuild_from_session_stats(db.pool()).await.unwrap();
