@@ -175,8 +175,8 @@ where
     Ok((indexed_count, skipped_count))
 }
 
-/// [`fill_missing_usage`], where a failure does not fail the scan.
-async fn fill_usage(db: &Database) {
+/// [`fill_missing_usage`], where a failure does not fail the scan or the import.
+pub(super) async fn fill_usage(db: &Database) {
     if let Err(e) = fill_missing_usage(db).await {
         tracing::warn!(error = %e, "Filling missing usage failed; the next scan retries");
     }

@@ -80,6 +80,10 @@ async fn test_get_metric_timeseries_lines_uses_canonical_ai_line_fields() {
     .await
     .unwrap();
 
+    crate::indexer_parallel::fill_missing_usage(&db)
+        .await
+        .unwrap();
+
     let data = db
         .get_metric_timeseries("lines", now - 3600, now + 3600, "day")
         .await
@@ -117,6 +121,16 @@ async fn test_get_metric_timeseries_cost_per_line_uses_priced_lines_denominator(
     .await
     .unwrap();
 
+    sqlx::query(
+        "INSERT INTO session_usage (session_id, usage_at, model_id, input_cost_usd, output_cost_usd,
+             cache_read_cost_usd, cache_creation_cost_usd, ai_lines_added, ai_lines_removed)
+         SELECT session_id, last_message_at, '', total_cost_usd, 0, 0, 0, ai_lines_added, ai_lines_removed
+         FROM session_stats",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+
     let data = db
         .get_metric_timeseries("cost_per_line", now - 3600, now + 3600, "day")
         .await
@@ -128,6 +142,51 @@ async fn test_get_metric_timeseries_cost_per_line_uses_priced_lines_denominator(
         "cost_per_line should use SUM(total_cost_usd) / priced lines (expected 0.1, got {})",
         data[0].value
     );
+}
+
+#[tokio::test]
+async fn lines_and_cost_count_on_the_day_of_the_edit() {
+    let db = Database::new_in_memory().await.unwrap();
+    // Noon UTC on June 1 and June 9, 2026.
+    let (first, last) = (1_780_315_200, 1_781_006_400);
+    sqlx::query(
+        "INSERT INTO session_stats (session_id, source_content_hash, source_size, parser_version,
+             stats_version, indexed_at, project_id, file_path, preview, last_message_at,
+             ai_lines_added, total_cost_usd)
+         VALUES ('resumed', X'00', 0, 1, 4, 0, 'proj', '/tmp/resumed.jsonl', 'test', ?1, 30, 4.0)",
+    )
+    .bind(last)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    for (usage_at, cost, lines) in [(first, 1.0, 10), (last, 3.0, 20)] {
+        // The changed lines have a row of their own, without a model and a cost.
+        sqlx::query(
+            "INSERT INTO session_usage (session_id, usage_at, model_id, input_cost_usd,
+                 output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, ai_lines_added)
+             VALUES ('resumed', ?1, 'claude-opus-4-6', ?2, 0, 0, 0, 0),
+                    ('resumed', ?1, '', NULL, NULL, NULL, NULL, ?3)",
+        )
+        .bind(usage_at)
+        .bind(cost)
+        .bind(lines)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+
+    for (metric, values) in [("lines", [10.0, 20.0]), ("cost_per_line", [0.1, 0.15])] {
+        let points = db
+            .get_metric_timeseries(metric, first - 3600, last + 3600, "day")
+            .await
+            .unwrap();
+        let points: Vec<_> = points.iter().map(|p| (p.date.as_str(), p.value)).collect();
+        assert_eq!(
+            points,
+            [("2026-06-01", values[0]), ("2026-06-09", values[1])],
+            "{metric}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -423,6 +423,11 @@ pub async fn ingest_backup_sessions(db: &Database) -> (usize, usize) {
         }
     }
 
+    // The snapshots that follow the import read the usage rows.
+    if imported > 0 {
+        super::orchestrator::fill_usage(db).await;
+    }
+
     tracing::info!(imported, skipped, "Backup ingest complete");
     (imported, skipped)
 }

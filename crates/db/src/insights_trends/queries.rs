@@ -6,6 +6,8 @@ use super::types::{CategoryDataPoint, HeatmapCell, MetricDataPoint};
 
 impl Database {
     /// Get time-series data for a metric, grouped by the specified granularity.
+    /// Lines and cost count at the time of the edit or request, everything else at the
+    /// session's last message.
     pub async fn get_metric_timeseries(
         &self,
         metric: &str,
@@ -13,11 +15,17 @@ impl Database {
         to: i64,
         granularity: &str,
     ) -> DbResult<Vec<MetricDataPoint>> {
-        let group_by = match granularity {
-            "day" => "date(last_message_at, 'unixepoch')",
-            "week" => "strftime('%Y-W%W', last_message_at, 'unixepoch')",
-            "month" => "strftime('%Y-%m', last_message_at, 'unixepoch')",
-            _ => "strftime('%Y-W%W', last_message_at, 'unixepoch')",
+        let (source, counted_at) = match metric {
+            "lines" | "cost_per_line" => (
+                "session_usage u JOIN valid_sessions s ON s.id = u.session_id",
+                "u.usage_at",
+            ),
+            _ => ("valid_sessions", "last_message_at"),
+        };
+        let format = match granularity {
+            "day" => "%Y-%m-%d",
+            "month" => "%Y-%m",
+            _ => "%Y-W%W",
         };
 
         let value_expr = match metric {
@@ -26,10 +34,10 @@ impl Database {
             }
             "sessions" => "CAST(COUNT(*) AS REAL)",
             "lines" => {
-                "CAST(SUM(COALESCE(ai_lines_added, 0) + COALESCE(ai_lines_removed, 0)) AS REAL)"
+                "CAST(SUM(u.ai_lines_added + u.ai_lines_removed) AS REAL)"
             }
             "cost_per_line" => {
-                "COALESCE(SUM(total_cost_usd) / NULLIF(SUM(CASE WHEN total_cost_usd IS NOT NULL THEN (COALESCE(ai_lines_added, 0) + COALESCE(ai_lines_removed, 0)) ELSE 0 END), 0), 0.0)"
+                "COALESCE(SUM(CASE WHEN s.total_cost_usd IS NOT NULL THEN u.input_cost_usd + u.output_cost_usd + u.cache_read_cost_usd + u.cache_creation_cost_usd END) / NULLIF(SUM(CASE WHEN s.total_cost_usd IS NOT NULL THEN u.ai_lines_added + u.ai_lines_removed ELSE 0 END), 0), 0.0)"
             }
             "prompts" => "COALESCE(CAST(SUM(user_prompt_count) AS REAL) / NULLIF(COUNT(*), 0), 0.0)",
             _ => {
@@ -40,16 +48,14 @@ impl Database {
         let sql = format!(
             r#"
             SELECT
-                {group_by} as period,
+                strftime('{format}', {counted_at}, 'unixepoch') as period,
                 {value_expr} as value
-            FROM valid_sessions
-            WHERE last_message_at >= ?1
-              AND last_message_at <= ?2
+            FROM {source}
+            WHERE {counted_at} >= ?1
+              AND {counted_at} <= ?2
             GROUP BY period
             ORDER BY period
-            "#,
-            group_by = group_by,
-            value_expr = value_expr
+            "#
         );
 
         let rows: Vec<(String, f64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
