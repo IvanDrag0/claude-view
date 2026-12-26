@@ -926,6 +926,7 @@ export function SessionDetailPanel({
               tokens={data.tokens}
               subAgents={data.subAgents}
               sidechains={sidechainsData}
+              totalCostUsd={totalCostUsd}
             />
           </div>
         )}

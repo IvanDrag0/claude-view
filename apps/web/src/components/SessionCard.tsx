@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { SessionInfo } from '../hooks/use-projects'
 import { useShowPrices } from '../hooks/use-show-prices'
-import { useTeamDetail, useTeamForSession, useTeamSidechains } from '../hooks/use-teams'
+import { useTeamDetail, useTeamForSession } from '../hooks/use-teams'
 import { formatCostUsd, formatNumber } from '../lib/format-utils'
 import { computeWeight, weightBorderClass } from '../lib/session-weight'
 import { getDisplayLongestTaskSeconds, getDisplayTaskTimeSeconds } from '../lib/task-time-utils'
@@ -187,11 +187,6 @@ export function SessionCard({
   const showPrices = useShowPrices()
   const teamMatch = useTeamForSession(session?.id)
   const { data: teamDetail } = useTeamDetail(teamMatch?.name ?? null)
-  // Fetch sidechain costs for team sessions (team sessions are rare — 1-2 max)
-  const { data: sidechainsData } = useTeamSidechains(
-    teamMatch?.name ?? null,
-    teamMatch ? (session?.id ?? null) : null,
-  )
 
   // Null safety: handle null/undefined session
   if (!session) {
@@ -228,9 +223,7 @@ export function SessionCard({
   const longestTaskSeconds = getDisplayLongestTaskSeconds(session) ?? 0
   const taskTimeSeconds = getDisplayTaskTimeSeconds(session)
 
-  // Cost (include sidechain cost for team sessions)
-  const sidechainCostTotal = sidechainsData?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
-  const totalCostUsd = (session.totalCostUsd ?? 0) + sidechainCostTotal
+  const totalCostUsd = session.totalCostUsd ?? 0
   const hasCost = showPrices && totalCostUsd > 0
 
   // Theme 3: Contribution metrics (optional, populated by deep index)

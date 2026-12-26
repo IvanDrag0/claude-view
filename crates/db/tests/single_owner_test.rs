@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use claude_view_core::pricing::TokenUsage;
 use claude_view_db::fold::run_fold_batch;
@@ -14,6 +14,7 @@ use claude_view_db::indexer_parallel::{
 use claude_view_db::stage_c::{full_rebuild_from_session_stats, run_drain_batch};
 use claude_view_db::Database;
 use serde_json::json;
+use tokio::runtime::Handle;
 
 const MODEL: &str = "claude-opus-4-6";
 
@@ -211,10 +212,10 @@ async fn archiving_updates_todays_rollups() {
     assert_eq!(rollups(&db).await, before);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn first_scan_fills_rollups_after_or_during_the_startup_rebuild() {
     let tmp = tempfile::tempdir().unwrap();
-    // Two write transactions of the scan, so the rebuild can land between them.
+    // Two write transactions of the scan, 200 sessions in the first.
     for i in 0..250 {
         let id = i.to_string();
         write_session(tmp.path(), &format!("sess-{id}"), &request(&id, 10, "Read"));
@@ -227,18 +228,31 @@ async fn first_scan_fills_rollups_after_or_during_the_startup_rebuild() {
     assert_eq!(daily_totals(&after).await, expected);
 
     let during = Database::new(&tmp.path().join("during.db")).await.unwrap();
-    let mut scan = std::pin::pin!(run_scan(tmp.path(), &during));
-    let mut rebuilds = 0;
-    loop {
-        tokio::select! {
-            () = &mut scan => break,
-            rebuilt = full_rebuild_from_session_stats(during.pool()) => {
-                rebuilt.unwrap();
-                rebuilds += 1;
-            }
-        }
-    }
-    assert!(rebuilds > 0);
+    // The scan reports the first session when its first transaction is committed, and
+    // waits for this rebuild before it begins the second.
+    let (pool, rebuilt) = (during.pool().clone(), Arc::new(OnceLock::new()));
+    let seen = rebuilt.clone();
+    let rebuild_once = move |_: &str| {
+        seen.get_or_init(|| {
+            let rebuild = full_rebuild_from_session_stats(&pool);
+            tokio::task::block_in_place(|| Handle::current().block_on(rebuild))
+                .unwrap()
+                .rows_observed
+        });
+    };
+    let hints = build_index_hints(tmp.path());
+    scan_and_index_all(
+        tmp.path(),
+        &during,
+        &hints,
+        None,
+        rebuild_once,
+        |_| {},
+        || {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(rebuilt.get(), Some(&200));
     assert_eq!(daily_totals(&during).await, expected);
 }
 

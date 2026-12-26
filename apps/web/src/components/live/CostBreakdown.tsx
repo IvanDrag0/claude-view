@@ -12,6 +12,8 @@ interface CostBreakdownProps {
   subAgents?: SubAgentInfo[]
   /** Team member sidechains — when provided, renders "Cost by Member" section. */
   sidechains?: TeamMemberSidechain[]
+  /** The session's total, agents included. Without it, the sum of the live figures. */
+  totalCostUsd?: number
 }
 
 function agentTokens(a: SubAgentInfo): number {
@@ -23,11 +25,18 @@ function agentTokens(a: SubAgentInfo): number {
   )
 }
 
-export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreakdownProps) {
+export function CostBreakdown({
+  cost,
+  tokens,
+  subAgents,
+  sidechains,
+  totalCostUsd,
+}: CostBreakdownProps) {
   const showPrices = useShowPrices()
   const subAgentTotal = subAgents?.reduce((sum, a) => sum + (a.costUsd ?? 0), 0) ?? 0
   const sidechainTotal = sidechains?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
-  const grandTotal = cost.totalUsd + subAgentTotal + sidechainTotal
+  const grandTotal = totalCostUsd ?? cost.totalUsd + subAgentTotal + sidechainTotal
+  const mainIsPart = (subAgents?.length ?? 0) > 0 || grandTotal !== cost.totalUsd
   const cacheCreation5mTokens = tokens?.cacheCreation5mTokens ?? 0
   const cacheCreation1hrTokens = tokens?.cacheCreation1hrTokens ?? 0
   const hasCacheCreationSplit = cacheCreation5mTokens > 0 || cacheCreation1hrTokens > 0
@@ -117,9 +126,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
 
         {/* Total row */}
         <div className="flex items-center text-sm pt-1 border-t border-gray-200 dark:border-gray-800 font-medium text-gray-900 dark:text-gray-100">
-          <span className="flex-1">
-            {subAgents && subAgents.length > 0 ? 'Subtotal (main)' : 'Total'}
-          </span>
+          <span className="flex-1">{mainIsPart ? 'Subtotal (main)' : 'Total'}</span>
           <span className="w-20 text-right font-mono tabular-nums">
             {tokens ? formatTokenCount(tokens.totalTokens) : '--'}
           </span>

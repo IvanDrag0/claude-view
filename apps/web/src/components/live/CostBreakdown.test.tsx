@@ -67,6 +67,25 @@ describe('CostBreakdown', () => {
     expect(screen.getByText('$0.30')).toBeInTheDocument()
   })
 
+  it('shows the given total instead of the live sum', () => {
+    const cost = {
+      totalUsd: 5,
+      inputCostUsd: 5,
+      outputCostUsd: 0,
+      cacheReadCostUsd: 0,
+      cacheCreationCostUsd: 0,
+      cacheSavingsUsd: 1,
+      hasUnpricedUsage: false,
+    } as LiveSession['cost']
+    const tokens = { totalTokens: 1_000_000 } as LiveSession['tokens']
+    const { container } = render(<CostBreakdown cost={cost} tokens={tokens} totalCostUsd={12} />)
+
+    expect(container).toHaveTextContent('Total Cost$12.00')
+    expect(container).toHaveTextContent('Subtotal (main)1.0M$5.00')
+    expect(container).toHaveTextContent('Effective rate$12.00 / 1M tokens')
+    expect(container).toHaveTextContent('Without caching$13.00 / 1M tokens')
+  })
+
   it('shows unavailable when all usage is unpriced', () => {
     const cost: LiveSession['cost'] = {
       totalUsd: 0,
