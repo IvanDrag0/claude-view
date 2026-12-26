@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn sub_agent_is_priced_as_the_model_it_ran_on() {
         let spawn = r#"{"type":"assistant","message":{"role":"assistant","model":"claude-opus-5-6","content":[{"type":"tool_use","id":"toolu_1","name":"Agent","input":{"subagent_type":"Explore","description":"look","prompt":"look","model":"sonnet"}}]}}"#;
-        let result = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"done"}]},"toolUseResult":{"status":"completed","agentId":"a1","resolvedModel":"claude-haiku-5-5","usage":{"input_tokens":1000000,"output_tokens":0}}}"#;
+        let result = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"done"}]},"toolUseResult":{"status":"completed","agentId":"a1","resolvedModel":"claude-haiku-5-5","usage":{"input_tokens":100000,"output_tokens":0}}}"#;
         let pricing = load_pricing();
         let finders = TailFinders::new();
         let mut acc = SessionAccumulator::new();
@@ -374,7 +374,7 @@ mod tests {
         }
         let agent = &acc.sub_agents[0];
         assert_eq!(agent.model.as_deref(), Some("claude-haiku-5-5"));
-        let haiku = pricing["claude-haiku-5-5"].input_cost_per_token * 1e6;
+        let haiku = pricing["claude-haiku-5-5"].input_cost_per_token * 1e5;
         assert!((agent.cost_usd.unwrap() - haiku).abs() < 1e-9);
     }
 }

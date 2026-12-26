@@ -239,6 +239,10 @@ pub struct ModelStats {
     pub cache_creation_tokens: i64,
     pub reedit_rate: Option<f64>,
     pub cost_per_line: Option<f64>,
+    /// `None` when the model has no price.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub cost_usd: Option<f64>,
     pub insight: String,
 }
 

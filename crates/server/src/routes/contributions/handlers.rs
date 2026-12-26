@@ -8,7 +8,7 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use claude_view_db::{calculate_cost_usd, lookup_pricing, TimeRange, TokenBreakdown};
+use claude_view_db::TimeRange;
 
 use crate::error::{ApiError, ApiResult};
 use crate::insights::{effectiveness_insight, efficiency_insight, fluency_insight, output_insight};
@@ -139,7 +139,7 @@ pub async fn get_contributions(
         },
     };
 
-    // Compute per-model cost from ModelStats token data + pricing table.
+    // Sum the stored cost of each model.
     // Strict mode: unknown models are surfaced as unpriced; no synthetic fallback dollars.
     let (
         total_cost_usd,
@@ -152,7 +152,7 @@ pub async fn get_contributions(
         unpriced_cache_creation_tokens,
         priced_token_coverage,
         mut unpriced_models,
-    ) = compute_model_costs(&mut by_model, &state);
+    ) = compute_model_costs(&mut by_model);
 
     let has_unpriced_usage = unpriced_model_count > 0;
 
@@ -263,13 +263,12 @@ pub async fn get_contributions(
     Ok((headers, Json(response)))
 }
 
-/// Compute per-model cost from ModelStats token data + pricing table.
+/// Sum the stored cost of each model.
 ///
 /// Returns a tuple of all cost-related aggregates. Mutates `by_model` in place
 /// to fill in `cost_per_line` for each model.
 fn compute_model_costs(
     by_model: &mut [claude_view_db::ModelStats],
-    state: &Arc<AppState>,
 ) -> (f64, i64, i64, i64, i64, i64, i64, i64, f64, Vec<String>) {
     let mut total_cost_usd = 0.0;
     let mut priced_lines: i64 = 0;
@@ -282,22 +281,14 @@ fn compute_model_costs(
     let mut priced_tokens_total: i64 = 0;
     let mut all_tokens_total: i64 = 0;
     let mut unpriced_models: Vec<String> = Vec::new();
-    let pricing = &*state.pricing;
 
     for ms in by_model.iter_mut() {
-        let tokens = TokenBreakdown {
-            input_tokens: ms.input_tokens,
-            output_tokens: ms.output_tokens,
-            cache_read_tokens: ms.cache_read_tokens,
-            cache_creation_tokens: ms.cache_creation_tokens,
-        };
         let model_token_total =
             ms.input_tokens + ms.output_tokens + ms.cache_read_tokens + ms.cache_creation_tokens;
         all_tokens_total += model_token_total;
 
-        match lookup_pricing(&ms.model, pricing) {
-            Some(p) => {
-                let model_cost = calculate_cost_usd(&tokens, p);
+        match ms.cost_usd {
+            Some(model_cost) => {
                 total_cost_usd += model_cost;
                 priced_lines += ms.lines;
                 priced_model_count += 1;

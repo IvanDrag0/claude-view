@@ -1,9 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { createElement } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '../store/app-store'
 import type { SessionInfo } from '../types/generated/SessionInfo'
 import { SessionCard } from './SessionCard'
+
+vi.mock('../hooks/use-teams', () => ({
+  useTeamForSession: (id?: string) =>
+    id === 'team-session' ? { name: 'team', memberCount: 1 } : null,
+  useTeamDetail: () => ({ data: undefined }),
+  useTeamSidechains: (name: string | null) => ({ data: name ? [{ costUsd: 5 }] : undefined }),
+}))
 
 // Create a QueryClient wrapper for tests (ClassifyButton uses useQueryClient)
 function createWrapper() {
@@ -60,6 +68,14 @@ const createMockSession = (overrides?: Partial<SessionInfo>): SessionInfo => ({
 })
 
 describe('SessionCard', () => {
+  it('shows the stored cost of a team session, which includes its agents', () => {
+    useAppStore.setState({ showPrices: true })
+    render(<SessionCard session={createMockSession({ id: 'team-session', totalCostUsd: 12 })} />, {
+      wrapper: createWrapper(),
+    })
+    expect(screen.getByText('12.00')).toBeInTheDocument()
+  })
+
   describe('Phase A: Session Card Enhancement - AC-1: Branch Badge Display', () => {
     it('1.1: should show branch badge with GitBranch icon when gitBranch is set', () => {
       const session = createMockSession({

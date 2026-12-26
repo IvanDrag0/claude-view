@@ -12,6 +12,8 @@ interface CostBreakdownProps {
   subAgents?: SubAgentInfo[]
   /** Team member sidechains — when provided, renders "Cost by Member" section. */
   sidechains?: TeamMemberSidechain[]
+  /** The session's total, agents included. Without it, the sum of the live figures. */
+  totalCostUsd?: number
 }
 
 function agentTokens(a: SubAgentInfo): number {
@@ -23,25 +25,32 @@ function agentTokens(a: SubAgentInfo): number {
   )
 }
 
-export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreakdownProps) {
+export function CostBreakdown({
+  cost,
+  tokens,
+  subAgents,
+  sidechains,
+  totalCostUsd,
+}: CostBreakdownProps) {
   const showPrices = useShowPrices()
   const subAgentTotal = subAgents?.reduce((sum, a) => sum + (a.costUsd ?? 0), 0) ?? 0
   const sidechainTotal = sidechains?.reduce((sum, sc) => sum + (sc.costUsd ?? 0), 0) ?? 0
-  const grandTotal = cost.totalUsd + subAgentTotal + sidechainTotal
+  const grandTotal = totalCostUsd ?? cost.totalUsd + subAgentTotal + sidechainTotal
+  const mainIsPart = (subAgents?.length ?? 0) > 0 || Math.abs(grandTotal - cost.totalUsd) >= 0.005
   const cacheCreation5mTokens = tokens?.cacheCreation5mTokens ?? 0
   const cacheCreation1hrTokens = tokens?.cacheCreation1hrTokens ?? 0
   const hasCacheCreationSplit = cacheCreation5mTokens > 0 || cacheCreation1hrTokens > 0
   const unpricedTokens = unpricedTokenTotal(cost)
   const pricedCoverage = pricedCoveragePercent(cost)
 
-  // Effective rate: cost per 1M tokens (total cost / total tokens * 1M)
+  // Effective rate: cost per 1M tokens. The tokens are those of the main agent, so its cost is too.
   const totalTokens = tokens?.totalTokens ?? 0
-  const effectiveRate = totalTokens > 0 ? (grandTotal / totalTokens) * 1_000_000 : 0
+  const effectiveRate = totalTokens > 0 ? (cost.totalUsd / totalTokens) * 1_000_000 : 0
   const showUnavailableTotal = hasUnavailableCost(grandTotal, cost, totalTokens)
   const showUnavailableMainAgent = hasUnavailableCost(cost.totalUsd, cost, totalTokens)
 
   // What it would cost without caching (add savings back)
-  const uncachedTotal = grandTotal + (cost.cacheSavingsUsd ?? 0)
+  const uncachedTotal = cost.totalUsd + (cost.cacheSavingsUsd ?? 0)
   const uncachedRate = totalTokens > 0 ? (uncachedTotal / totalTokens) * 1_000_000 : 0
 
   // With prices off a row holds only token counts, so a row without them is left out.
@@ -117,9 +126,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
 
         {/* Total row */}
         <div className="flex items-center text-sm pt-1 border-t border-gray-200 dark:border-gray-800 font-medium text-gray-900 dark:text-gray-100">
-          <span className="flex-1">
-            {subAgents && subAgents.length > 0 ? 'Subtotal (main)' : 'Total'}
-          </span>
+          <span className="flex-1">{mainIsPart ? 'Subtotal (main)' : 'Total'}</span>
           <span className="w-20 text-right font-mono tabular-nums">
             {tokens ? formatTokenCount(tokens.totalTokens) : '--'}
           </span>
@@ -147,9 +154,11 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
       {showPrices && totalTokens > 0 && (
         <div className="rounded-md bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-3 space-y-1">
           <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-500 dark:text-gray-400">Effective rate</span>
+            <span className="text-gray-500 dark:text-gray-400">
+              {mainIsPart ? 'Effective rate (main)' : 'Effective rate'}
+            </span>
             <span className="font-mono tabular-nums font-medium text-gray-900 dark:text-gray-100">
-              {showUnavailableTotal ? (
+              {showUnavailableMainAgent ? (
                 'Unavailable'
               ) : (
                 <>
@@ -159,7 +168,7 @@ export function CostBreakdown({ cost, tokens, subAgents, sidechains }: CostBreak
               )}
             </span>
           </div>
-          {cost.cacheSavingsUsd > 0 && uncachedRate > 0 && !showUnavailableTotal && (
+          {cost.cacheSavingsUsd > 0 && uncachedRate > 0 && !showUnavailableMainAgent && (
             <div className="flex items-center justify-between text-xs">
               <span className="text-gray-400 dark:text-gray-500">Without caching</span>
               <span className="font-mono tabular-nums text-gray-400 dark:text-gray-500">

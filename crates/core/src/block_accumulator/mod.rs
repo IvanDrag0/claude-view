@@ -6,6 +6,8 @@ pub mod interactions;
 mod progress;
 pub mod transcript_builder;
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use self::boundary::TurnBoundaryAccumulator;
@@ -24,6 +26,8 @@ pub struct BlockAccumulator {
     entrypoint: Option<String>,
     pub(crate) line_index: usize,
     pub(crate) transcript_builders: Vec<transcript_builder::TranscriptBuilder>,
+    /// Message and request ids of the requests whose usage is counted.
+    counted_requests: HashSet<String>,
 }
 
 impl BlockAccumulator {
@@ -36,6 +40,7 @@ impl BlockAccumulator {
             entrypoint: None,
             line_index: 0,
             transcript_builders: Vec::new(),
+            counted_requests: HashSet::new(),
         }
     }
 
@@ -57,6 +62,7 @@ impl BlockAccumulator {
         self.entrypoint = None;
         self.line_index = 0;
         self.transcript_builders = Vec::new();
+        self.counted_requests.clear();
     }
 
     /// Process a single JSONL entry.
@@ -179,6 +185,29 @@ impl BlockAccumulator {
         if let Some(builder) = self.current_assistant.take() {
             self.blocks
                 .push(ConversationBlock::Assistant(builder.finalize()));
+        }
+    }
+
+    /// Whether the usage of an assistant line is still to be counted. A request has one
+    /// line per content block, and each repeats its usage: the first line with tokens
+    /// counts, as in the indexer. A line without ids always counts.
+    fn is_new_usage(&mut self, entry: &Value, usage: &Value) -> bool {
+        let has_tokens = [
+            "input_tokens",
+            "output_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ]
+        .iter()
+        .any(|field| usage[field].is_u64());
+        if !has_tokens {
+            return false;
+        }
+        match (entry["message"]["id"].as_str(), entry["requestId"].as_str()) {
+            (Some(message), Some(request)) => {
+                self.counted_requests.insert(format!("{message}:{request}"))
+            }
+            _ => true,
         }
     }
 

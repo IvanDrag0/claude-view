@@ -691,3 +691,42 @@ fn real_session_produces_team_transcripts() {
         );
     }
 }
+
+// ── Regression: a request with several content blocks ─────────────
+
+#[test]
+fn repeated_usage_lines_count_once() {
+    let model = "claude-opus-4-6";
+    let usage = serde_json::json!({"input_tokens": 1000, "output_tokens": 200});
+    let mut acc = BlockAccumulator::new();
+    for request in ["1", "1", "1", "2"] {
+        acc.process_line(&serde_json::json!({
+            "type": "assistant",
+            "requestId": format!("req-{request}"),
+            "message": {
+                "id": format!("msg-{request}"),
+                "model": model,
+                "content": [{"type": "text", "text": "ok"}],
+                "usage": usage,
+            },
+        }));
+    }
+    acc.process_line(&serde_json::json!({
+        "type": "system", "subtype": "turn_duration", "durationMs": 1000
+    }));
+
+    let blocks = acc.finalize();
+    let Some(ConversationBlock::TurnBoundary(turn)) = blocks.last() else {
+        panic!("no turn boundary in {blocks:?}");
+    };
+    assert_eq!(turn.usage["input_tokens"], 2000);
+    assert_eq!(turn.usage["output_tokens"], 400);
+    let one_request = crate::pricing::calculate_cost(
+        &crate::pricing::extract_usage_tokens(&usage),
+        Some(model),
+        &crate::pricing::load_pricing(),
+    )
+    .total_usd;
+    assert!(one_request > 0.0);
+    assert!((turn.total_cost_usd - 2.0 * one_request).abs() < 1e-9);
+}

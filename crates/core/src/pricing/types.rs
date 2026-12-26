@@ -23,14 +23,15 @@ pub struct ModelPricing {
     pub cache_read_cost_per_token_above_200k: Option<f64>,
     /// If set, 1-hour ephemeral cache creation tokens use this rate instead of the base cache_creation rate.
     pub cache_creation_cost_per_token_1hr: Option<f64>,
+    /// If set, a request with a long prompt is billed at these rates instead.
+    pub long_prompt: Option<LongPromptPricing>,
 }
 
-/// Token breakdown for cost calculation.
-pub struct TokenBreakdown {
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    pub cache_read_tokens: i64,
-    pub cache_creation_tokens: i64,
+/// Rates for a whole request whose prompt is over `threshold` tokens.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct LongPromptPricing {
+    pub threshold: u64,
+    pub rates: Box<ModelPricing>,
 }
 
 /// Accumulated token counts for a live session.

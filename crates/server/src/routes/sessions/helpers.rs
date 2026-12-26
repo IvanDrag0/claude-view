@@ -1,8 +1,5 @@
 //! Shared helpers for session route handlers.
 
-use std::collections::HashMap;
-
-use claude_view_core::pricing::ModelPricing;
 use claude_view_core::session_catalog::CatalogRow;
 use claude_view_core::session_stats::SessionStats;
 use claude_view_core::{SessionInfo, ToolCounts};
@@ -24,30 +21,13 @@ pub(crate) fn display_name_from_project(project_id: &str) -> String {
     project_id.to_string()
 }
 
-fn compute_total_cost(
-    per_model: &HashMap<String, claude_view_core::pricing::TokenUsage>,
-    pricing: &HashMap<String, ModelPricing>,
-) -> f64 {
-    per_model
-        .iter()
-        .map(|(model, tokens)| {
-            claude_view_core::pricing::calculate_cost(tokens, Some(model.as_str()), pricing)
-                .total_usd
-        })
-        .sum()
-}
-
 /// Build a `SessionInfo` from catalog metadata + JSONL-extracted stats.
 ///
 /// Fields that require DB state (`archived_at`, `commit_count`, `skills_used`,
-/// `reedit_rate`, `linked_commits`) are left at their defaults — callers layer
-/// those in via [`super::enrichment::fetch_enrichments`].
-pub(crate) fn build_session_info(
-    row: &CatalogRow,
-    stats: &SessionStats,
-    pricing: &HashMap<String, ModelPricing>,
-) -> SessionInfo {
-    let total_cost_usd = compute_total_cost(&stats.per_model_tokens, pricing);
+/// `reedit_rate`, `linked_commits`, `total_cost_usd`) are left at their defaults —
+/// callers layer those in via [`super::enrichment::fetch_enrichments`] and
+/// [`super::enrichment::apply_stored_usage`].
+pub(crate) fn build_session_info(row: &CatalogRow, stats: &SessionStats) -> SessionInfo {
     let first_message_at = stats
         .first_message_at
         .as_deref()
@@ -95,11 +75,6 @@ pub(crate) fn build_session_info(
         api_call_count: stats.turn_count,
         agent_spawn_count: stats.agent_spawn_count,
         api_error_count: stats.api_error_count,
-        total_cost_usd: if total_cost_usd > 0.0 {
-            Some(total_cost_usd)
-        } else {
-            None
-        },
         tool_counts: ToolCounts {
             read: stats.files_read_count as usize,
             edit: stats.files_edited_count as usize,

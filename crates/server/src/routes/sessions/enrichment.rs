@@ -4,13 +4,26 @@
 //! can compute from the JSONL file is computed on demand via
 //! [`claude_view_core::session_stats`]. This module provides the thin
 //! DB-only layer on top: user state (`archived_at`), commit count,
-//! skills classification, and re-edit rate.
+//! skills classification, re-edit rate, and the cost and tokens of the
+//! session with its agents.
 //!
 //! One bulk query, keyed by session id, replaces the old N+1 pattern.
 
 use std::collections::HashMap;
 
+use claude_view_core::SessionInfo;
 use claude_view_db::{Database, DbResult, LinkedCommit};
+
+/// Cost and tokens the indexer stored for a session and all its agents.
+#[derive(Debug, Clone)]
+pub struct StoredUsage {
+    /// `None` when a model of the session has no price.
+    pub cost_usd: Option<f64>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_creation: u64,
+}
 
 /// Fields that live only in the SQLite mirror. Everything else comes
 /// from the JSONL file via [`claude_view_core::session_stats`].
@@ -28,6 +41,21 @@ pub struct SessionEnrichment {
     /// the detail handler via a secondary query (TODO: wire in detail.rs).
     #[allow(dead_code)]
     pub linked_commits: Vec<LinkedCommit>,
+    /// `None` when the session is not in the database.
+    pub usage: Option<StoredUsage>,
+}
+
+/// Show the stored cost and tokens, which include the agents. A session that is
+/// not stored yet keeps the tokens of its own transcript and has no cost.
+pub fn apply_stored_usage(info: &mut SessionInfo, enrichment: Option<&SessionEnrichment>) {
+    let Some(usage) = enrichment.and_then(|e| e.usage.as_ref()) else {
+        return;
+    };
+    info.total_cost_usd = usage.cost_usd;
+    info.total_input_tokens = Some(usage.input);
+    info.total_output_tokens = Some(usage.output);
+    info.total_cache_read_tokens = Some(usage.cache_read);
+    info.total_cache_creation_tokens = Some(usage.cache_creation);
 }
 
 /// Bulk-fetch enrichment records for a list of session ids.
@@ -48,7 +76,20 @@ pub async fn fetch_enrichments(
     // (Option<String>) keeps its public contract.
     // CQRS Phase 7.c — commit_count, skills_used, reedited_files_count now on session_stats.
     let ids_json = serde_json::to_string(session_ids).expect("serialize ids");
-    let rows: Vec<(String, Option<String>, i64, String, i64, i64)> = sqlx::query_as(
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(
+        String,
+        Option<String>,
+        i64,
+        String,
+        i64,
+        i64,
+        Option<f64>,
+        i64,
+        i64,
+        i64,
+        i64,
+    )> = sqlx::query_as(
         r#"
         SELECT
             ss.session_id,
@@ -59,7 +100,12 @@ pub async fn fetch_enrichments(
             ss.commit_count,
             ss.skills_used,
             ss.reedited_files_count,
-            ss.files_edited_count
+            ss.files_edited_count,
+            ss.total_cost_usd,
+            ss.total_input_tokens,
+            ss.total_output_tokens,
+            ss.cache_read_tokens,
+            ss.cache_creation_tokens
         FROM session_stats ss
         LEFT JOIN session_flags sf ON sf.session_id = ss.session_id
         WHERE ss.session_id IN (SELECT value FROM json_each(?1))
@@ -70,7 +116,20 @@ pub async fn fetch_enrichments(
     .await?;
 
     let mut out = HashMap::with_capacity(rows.len());
-    for (id, archived_at, commit_count, skills_json, reedited, files_edited) in rows {
+    for (
+        id,
+        archived_at,
+        commit_count,
+        skills_json,
+        reedited,
+        files_edited,
+        cost_usd,
+        input,
+        output,
+        cache_read,
+        cache_creation,
+    ) in rows
+    {
         let skills_used: Vec<String> = serde_json::from_str(&skills_json).unwrap_or_default();
         let reedit_rate = if files_edited > 0 {
             reedited as f32 / files_edited as f32
@@ -85,6 +144,13 @@ pub async fn fetch_enrichments(
                 skills_used,
                 reedit_rate,
                 linked_commits: Vec::new(),
+                usage: Some(StoredUsage {
+                    cost_usd,
+                    input: input as u64,
+                    output: output as u64,
+                    cache_read: cache_read as u64,
+                    cache_creation: cache_creation as u64,
+                }),
             },
         );
     }

@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use axum::extract::{Query, State};
 use axum::Json;
-use claude_view_core::pricing::{self as pricing_engine};
 use claude_view_core::AnalyticsScopeMeta;
 use claude_view_db::AggregateCostBreakdown;
 
@@ -73,11 +72,8 @@ pub async fn ai_generation_stats(
         }
     };
 
-    // Compute aggregate cost breakdown.
-    // total_cost_usd comes from SUM(sessions.total_cost_usd) — the authoritative
-    // per-turn tiered cost already stored by the indexer. Component breakdown
-    // (input/output/cache) uses base rates as proportional estimates since we don't
-    // store per-component costs at session level.
+    // Compute aggregate cost breakdown from the usage the indexer priced per request:
+    // the total is the sum of the parts.
     if let Ok(model_tokens) = state
         .db
         .get_per_model_token_breakdown(
@@ -88,39 +84,37 @@ pub async fn ai_generation_stats(
         )
         .await
     {
-        let pricing = &*state.pricing;
         let mut cost = AggregateCostBreakdown::default();
 
         let mut priced_tokens_total: i64 = 0;
         let mut all_tokens_total: i64 = 0;
 
-        // Component breakdown uses base rates for proportional display.
-        // The authoritative total comes from SUM(sessions.total_cost_usd) below.
-        for (model_id, input, output, cache_read, cache_create) in &model_tokens {
-            let model_token_total = *input + *output + *cache_read + *cache_create;
+        for usage in &model_tokens {
+            let model_token_total = usage.input_tokens
+                + usage.output_tokens
+                + usage.cache_read_tokens
+                + usage.cache_creation_tokens;
             all_tokens_total += model_token_total;
-            if let Some(mp) = pricing_engine::lookup_pricing(model_id, pricing) {
+            if let Some(model_cost) = &usage.cost {
                 cost.priced_model_count += 1;
                 priced_tokens_total += model_token_total;
-                cost.input_cost_usd += *input as f64 * mp.input_cost_per_token;
-                cost.output_cost_usd += *output as f64 * mp.output_cost_per_token;
-                let cr_cost = *cache_read as f64 * mp.cache_read_cost_per_token;
-                cost.cache_read_cost_usd += cr_cost;
-                cost.cache_creation_cost_usd +=
-                    *cache_create as f64 * mp.cache_creation_cost_per_token;
-                cost.cache_savings_usd += *cache_read as f64 * mp.input_cost_per_token - cr_cost;
+                cost.input_cost_usd += model_cost.input;
+                cost.output_cost_usd += model_cost.output;
+                cost.cache_read_cost_usd += model_cost.cache_read;
+                cost.cache_creation_cost_usd += model_cost.cache_creation;
+                cost.cache_savings_usd += model_cost.cache_savings;
             } else {
                 cost.unpriced_model_count += 1;
-                cost.unpriced_input_tokens += *input;
-                cost.unpriced_output_tokens += *output;
-                cost.unpriced_cache_read_tokens += *cache_read;
-                cost.unpriced_cache_creation_tokens += *cache_create;
+                cost.unpriced_input_tokens += usage.input_tokens;
+                cost.unpriced_output_tokens += usage.output_tokens;
+                cost.unpriced_cache_read_tokens += usage.cache_read_tokens;
+                cost.unpriced_cache_creation_tokens += usage.cache_creation_tokens;
                 tracing::warn!(
-                    model_id = %model_id,
-                    input,
-                    output,
-                    cache_read,
-                    cache_create,
+                    model_id = %usage.model_id,
+                    input = usage.input_tokens,
+                    output = usage.output_tokens,
+                    cache_read = usage.cache_read_tokens,
+                    cache_create = usage.cache_creation_tokens,
                     "Missing pricing for model in ai-generation stats; cost left unpriced"
                 );
             }
@@ -138,26 +132,7 @@ pub async fn ai_generation_stats(
             1.0
         };
 
-        // Authoritative total: SUM of per-session costs (computed with per-turn
-        // tiered pricing by the indexer). This is the same number shown in session
-        // detail views, reports, and snapshots — one cost, everywhere.
-        let session_cost_sum: (Option<f64>,) = sqlx::query_as(
-            r#"SELECT SUM(total_cost_usd) FROM valid_sessions
-               WHERE last_message_at >= ?1 AND last_message_at <= ?2
-                 AND (?3 IS NULL OR project_id = ?3
-                      OR (git_root IS NOT NULL AND git_root <> '' AND git_root = ?3)
-                      OR (project_path IS NOT NULL AND project_path <> '' AND project_path = ?3))
-                 AND (?4 IS NULL OR git_branch = ?4)"#,
-        )
-        .bind(query.from.unwrap_or(1))
-        .bind(query.to.unwrap_or(i64::MAX))
-        .bind(query.project.as_deref())
-        .bind(query.branch.as_deref())
-        .fetch_one(state.db.pool())
-        .await
-        .unwrap_or((None,));
-
-        cost.total_cost_usd = session_cost_sum.0.unwrap_or(computed_priced_total);
+        cost.total_cost_usd = computed_priced_total;
         cost.total_cost_source = if cost.has_unpriced_usage {
             "computed_priced_tokens_partial".to_string()
         } else {

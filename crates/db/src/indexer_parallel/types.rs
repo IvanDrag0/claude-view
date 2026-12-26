@@ -32,7 +32,8 @@ use std::path::Path;
 /// Version 23: Per-model tokens, invocation counts, cache split and line count stored here, agents included;
 /// a prompt is a line a person wrote, an agent start is an Agent or Task call.
 /// Version 24: Agents started by a workflow are counted.
-pub const CURRENT_PARSE_VERSION: i32 = 24;
+/// Version 25: Usage by time and model in `session_usage`; long prompts of Haiku 5.5 cost more.
+pub const CURRENT_PARSE_VERSION: i32 = 25;
 
 /// Complete parsed session data -- the sole input to any DB write.
 /// Every field is populated by the parser. No field is ever set from
@@ -383,4 +384,5 @@ pub(crate) struct ScannedSession {
     pub session: IndexedSession,
     pub invocation_counts: HashMap<String, u64>,
     pub line_count: u32,
+    pub usage: Vec<super::usage::UsageRow>,
 }

@@ -7,13 +7,14 @@
 //!   3. `SessionStatsCache::read` for every surviving candidate — parses
 //!      only the JSONL files that are new or changed.
 //!   4. `enrichment::fetch_enrichments` — bulk DB lookup for archived_at,
-//!      commit_count, skills_used, reedit_rate (single query via json_each).
+//!      commit_count, skills_used, reedit_rate, and the cost and tokens of the
+//!      session with its agents (single query via json_each).
 //!   5. Apply filters/sort/pagination in Rust, return `SessionsListResponse`.
 //!
 //! The DB is no longer the primary source for session metadata — it is
 //! only consulted for user state (archive), git correlation (commit_count),
-//! and classifier output (skills_used). Every field derivable from the
-//! JSONL file comes from `session_stats`.
+//! classifier output (skills_used), and cost and tokens, which span several
+//! files. Every other field comes from the JSONL file via `session_stats`.
 
 use std::sync::{Arc, LazyLock};
 
@@ -27,7 +28,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::search_service::comma_list;
 use crate::state::AppState;
 
-use super::enrichment::{fetch_enrichments, SessionEnrichment};
+use super::enrichment::{apply_stored_usage, fetch_enrichments, SessionEnrichment};
 use super::foreign;
 use super::helpers::build_session_info;
 use super::types::{
@@ -156,9 +157,7 @@ pub async fn list_sessions(
         candidate_rows
             .iter()
             .zip(SESSION_STATS.read(&candidate_rows))
-            .filter_map(|(row, stats)| {
-                Some(build_session_info(row, &*stats?, &state_for_stats.pricing))
-            })
+            .filter_map(|(row, stats)| Some(build_session_info(row, &*stats?)))
             .collect()
     })
     .await
@@ -195,11 +194,14 @@ pub async fn list_sessions(
         enriched.extend(foreign_infos);
     }
 
-    // 4. Layer DB-only fields (archive, commits, skills, reedit_rate).
+    // 4. Layer DB-only fields (archive, commits, skills, reedit_rate, usage).
     let candidate_ids: Vec<String> = enriched.iter().map(|s| s.id.clone()).collect();
     let enrichment_map = fetch_enrichments(&state.db, &candidate_ids)
         .await
         .map_err(ApiError::from)?;
+    for info in &mut enriched {
+        apply_stored_usage(info, enrichment_map.get(&info.id));
+    }
 
     // 5. Filter + sort + paginate in Rust.
     let models_filter = comma_list(query.models.as_deref());

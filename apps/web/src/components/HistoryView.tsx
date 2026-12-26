@@ -209,11 +209,8 @@ export function HistoryView() {
     if (!sessions.length || !liveSessionCosts.size) return sessions
     return sessions.map((session) => {
       const liveCostUsd = liveSessionCosts.get(session.id)
-      if (liveCostUsd == null || liveCostUsd <= 0) return session
-      return {
-        ...session,
-        totalCostUsd: liveCostUsd,
-      }
+      if (session.totalCostUsd != null || liveCostUsd == null) return session
+      return { ...session, totalCostUsd: liveCostUsd }
     })
   }, [sessions, liveSessionCosts])
 

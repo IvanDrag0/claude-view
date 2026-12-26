@@ -1,41 +1,43 @@
 // crates/db/src/queries/ai_generation.rs
 // AI generation statistics queries (token usage by model/project).
 //
-// Per-model token breakdowns are derived from `session_stats.per_model_tokens_json`
-// (written by indexer_parallel). This replaces the pre-CQRS `JOIN turns` aggregation.
-
-use std::collections::HashMap;
-
-use claude_view_core::pricing::TokenUsage;
+// Tokens and cost per model come from `session_usage` (written by indexer_parallel).
 
 use super::{AIGenerationStats, AggregateCostBreakdown, TokensByModel, TokensByProject};
 use crate::{Database, DbResult};
 
-/// Aggregated per-model token buckets: (input, output, cache_read, cache_creation).
-type PerModelAgg = (i64, i64, i64, i64);
-
-/// Aggregate `session_stats.per_model_tokens_json` blobs across a set of sessions.
-///
-/// Empty model-id keys and parse failures are skipped silently (same forgiving
-/// semantics as the previous SQL path's `AND t.model_id IS NOT NULL`).
-fn aggregate_per_model(rows: Vec<(String,)>) -> HashMap<String, PerModelAgg> {
-    let mut agg: HashMap<String, PerModelAgg> = HashMap::new();
-    for (json,) in rows {
-        let per_model: HashMap<String, TokenUsage> =
-            serde_json::from_str(&json).unwrap_or_default();
-        for (model_id, usage) in per_model {
-            if model_id.is_empty() {
-                continue;
-            }
-            let entry = agg.entry(model_id).or_default();
-            entry.0 += usage.input_tokens as i64;
-            entry.1 += usage.output_tokens as i64;
-            entry.2 += usage.cache_read_tokens as i64;
-            entry.3 += usage.cache_creation_tokens as i64;
-        }
-    }
-    agg
+/// Usage of one model, agents included.
+pub struct ModelUsage {
+    pub model_id: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_creation_tokens: i64,
+    /// `None` when the model has no price.
+    pub cost: Option<UsageCost>,
 }
+
+/// Cost in USD by kind of token, and what the cache saved.
+pub struct UsageCost {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_creation: f64,
+    pub cache_savings: f64,
+}
+
+type ModelUsageRow = (
+    String,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+);
 
 impl Database {
     // ========================================================================
@@ -83,34 +85,14 @@ impl Database {
         .fetch_one(self.pool())
         .await?;
 
-        // Per-model token breakdown from session_stats.per_model_tokens_json.
-        let model_json_rows: Vec<(String,)> = sqlx::query_as(
-            r#"
-            SELECT ss.per_model_tokens_json
-            FROM valid_sessions s
-            JOIN session_stats ss ON ss.session_id = s.id
-            WHERE s.last_message_at >= ?1
-              AND s.last_message_at <= ?2
-              AND (?3 IS NULL OR s.project_id = ?3
-                   OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3)
-                   OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
-              AND (?4 IS NULL OR s.git_branch = ?4)
-            "#,
-        )
-        .bind(from)
-        .bind(to)
-        .bind(project)
-        .bind(branch)
-        .fetch_all(self.pool())
-        .await?;
-
-        let agg = aggregate_per_model(model_json_rows);
-        let mut tokens_by_model: Vec<TokensByModel> = agg
+        let mut tokens_by_model: Vec<TokensByModel> = self
+            .get_per_model_token_breakdown(Some(from), Some(to), project, branch)
+            .await?
             .into_iter()
-            .map(|(model, (input, output, _cr, _cc))| TokensByModel {
-                model,
-                input_tokens: input,
-                output_tokens: output,
+            .map(|usage| TokensByModel {
+                model: usage.model_id,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
             })
             .collect();
         tokens_by_model.sort_by(|a, b| {
@@ -191,28 +173,39 @@ impl Database {
         })
     }
 
-    /// Get per-model token breakdown with ALL 4 token types for cost computation.
+    /// Get the tokens and cost of each model, by all 4 token types.
     pub async fn get_per_model_token_breakdown(
         &self,
         from: Option<i64>,
         to: Option<i64>,
         project: Option<&str>,
         branch: Option<&str>,
-    ) -> DbResult<Vec<(String, i64, i64, i64, i64)>> {
+    ) -> DbResult<Vec<ModelUsage>> {
         let from = from.unwrap_or(1);
         let to = to.unwrap_or(i64::MAX);
 
-        let rows: Vec<(String,)> = sqlx::query_as(
+        let rows: Vec<ModelUsageRow> = sqlx::query_as(
             r#"
-            SELECT ss.per_model_tokens_json
-            FROM valid_sessions s
-            JOIN session_stats ss ON ss.session_id = s.id
-            WHERE s.last_message_at >= ?1
+            SELECT u.model_id,
+                   SUM(u.input_tokens),
+                   SUM(u.output_tokens),
+                   SUM(u.cache_read_tokens),
+                   SUM(u.cache_creation_tokens),
+                   SUM(u.input_cost_usd),
+                   SUM(u.output_cost_usd),
+                   SUM(u.cache_read_cost_usd),
+                   SUM(u.cache_creation_cost_usd),
+                   SUM(u.cache_savings_usd)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.model_id <> ''
+              AND s.last_message_at >= ?1
               AND s.last_message_at <= ?2
               AND (?3 IS NULL OR s.project_id = ?3
                    OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3)
                    OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
               AND (?4 IS NULL OR s.git_branch = ?4)
+            GROUP BY u.model_id
             "#,
         )
         .bind(from)
@@ -222,9 +215,35 @@ impl Database {
         .fetch_all(self.pool())
         .await?;
 
-        Ok(aggregate_per_model(rows)
+        Ok(rows
             .into_iter()
-            .map(|(model, (i, o, cr, cc))| (model, i, o, cr, cc))
+            .map(|row| {
+                // A model without a price has NULL in every cost column.
+                let cost = match (row.5, row.6, row.7, row.8, row.9) {
+                    (
+                        Some(input),
+                        Some(output),
+                        Some(cache_read),
+                        Some(cache_creation),
+                        Some(cache_savings),
+                    ) => Some(UsageCost {
+                        input,
+                        output,
+                        cache_read,
+                        cache_creation,
+                        cache_savings,
+                    }),
+                    _ => None,
+                };
+                ModelUsage {
+                    model_id: row.0,
+                    input_tokens: row.1,
+                    output_tokens: row.2,
+                    cache_read_tokens: row.3,
+                    cache_creation_tokens: row.4,
+                    cost,
+                }
+            })
             .collect())
     }
 }
