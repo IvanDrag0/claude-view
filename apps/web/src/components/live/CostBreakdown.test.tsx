@@ -23,9 +23,10 @@ describe('CostBreakdown', () => {
       pricedTokenCoverage: 1,
       totalCostSource: 'computed_priced_tokens_full',
     }
-    render(<CostBreakdown cost={cost} subAgents={[]} />)
+    render(<CostBreakdown cost={cost} subAgents={[]} totalCostUsd={2.3400000001} />)
     // $2.34 appears in both Total Cost header and subtotal row — use getAllByText
     expect(screen.getAllByText('$2.34').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Subtotal (main)')).toBeNull()
   })
 
   it('renders sub-agent costs when present', () => {
@@ -82,8 +83,8 @@ describe('CostBreakdown', () => {
 
     expect(container).toHaveTextContent('Total Cost$12.00')
     expect(container).toHaveTextContent('Subtotal (main)1.0M$5.00')
-    expect(container).toHaveTextContent('Effective rate$12.00 / 1M tokens')
-    expect(container).toHaveTextContent('Without caching$13.00 / 1M tokens')
+    expect(container).toHaveTextContent('Effective rate (main)$5.00 / 1M tokens')
+    expect(container).toHaveTextContent('Without caching$6.00 / 1M tokens')
   })
 
   it('shows unavailable when all usage is unpriced', () => {
