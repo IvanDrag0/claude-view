@@ -58,11 +58,10 @@
 > [!NOTE]
 > **Maintenance / Sunset Mode (Dec 2026):** `claude-view` stays 100% free & MIT open source (`v0.46.x`), and no new features or hosted Cloud tiers are planned. Built by [Tom Tang](https://tomtang3.ai) &mdash; see active tools like [ferret](https://github.com/tombelieber/ferret) and [tomstack](https://github.com/tombelieber/tomstack), or follow updates on [tomtang3.ai](https://tomtang3.ai).
 
-```bash
-curl -fsSL https://get.claudeview.ai/install.sh | sh
-# or run instantly:
-npx claude-view
-```
+> [!IMPORTANT]
+> **This is a fork.** It runs, tests and packages on Windows, macOS and Linux, and corrects search, archiving, totals
+> and costs. It has no published build yet: [build it from source](#installation). `npx claude-view`, the shell
+> installer and the plugin install the original, without these changes.
 
 ---
 
@@ -93,13 +92,16 @@ npx claude-view
 
 claude-view is an open-source dashboard that monitors every Claude Code session on your machine — live agents, past conversations, costs, sub-agents, hooks, tool calls — in one place. Rust backend, React frontend, ~10 MB binary. Zero config, zero accounts, local-first — your sessions, code and prompts never leave your machine ([anonymous usage analytics](#privacy--telemetry) in official builds; one-command opt-out; source builds send nothing).
 
-**50+ releases. 85 MCP tools. 9 skills. One `npx claude-view`.**
+**50+ releases. 85 MCP tools. 9 skills.**
 
 ---
 
 ## Live Monitor
 
 See every running session at a glance. No more terminal tab-switching.
+
+> **Prices are hidden until you turn them on** in **Settings → Prices**. They are estimates at Anthropic's list prices; on a
+> subscription you don't pay these amounts. The cost features on this page need the switch.
 
 | Feature | What it does |
 |---------|-------------|
@@ -132,7 +134,7 @@ Read, search, and interact with any session — live or historical.
 | **Thread view** | Follow agent conversations with sub-agent hierarchies and indented threading |
 | **Hook events inline** | Pre/post tool hooks rendered as conversation blocks — see hooks firing alongside the conversation |
 | **Export** | Markdown export for context resumption or sharing |
-| **Bulk select & archive** | Select multiple sessions for batch archiving with persistent filter state |
+| **Bulk select & archive** | Archive one or several sessions in History. **Show archived** lists them and restores them |
 | **Encrypted sharing** | Share any session via E2E encrypted link — AES-256-GCM, zero server trust, key lives only in the URL fragment |
 
 ---
@@ -163,6 +165,7 @@ Claude Code does a lot behind `"thinking..."` that never shows in your terminal.
 | **Rust grep search** | Search across all sessions — messages, tool calls, file paths. Powered by ripgrep-core over raw JSONL |
 | **Filtered search engine** | SQLite pre-filter + grep search — one endpoint without maintaining a separate session search index |
 | **Project & branch filters** | Scope to the project or branch you're working on right now |
+| **Typed filters** | `project:`, `path:`, `skill:`, `after:` and `before:` in the search box, such as `path:"my file.rs" after:2026-12-01` |
 | **Command palette** | <kbd>Cmd</kbd>+<kbd>K</kbd> to jump between sessions, switch views, find anything |
 
 ---
@@ -170,6 +173,10 @@ Claude Code does a lot behind `"thinking..."` that never shows in your terminal.
 ## Analytics
 
 A full analytics suite for your Claude Code usage. Think Cursor's dashboard, but deeper.
+
+Tokens, cost and changed lines count on the day they happened. A session counts once, on the day of its last message, so
+a day on which you only resumed an older session shows usage and no session. Statistics stay when Claude Code deletes an
+old transcript.
 
 <details>
 <summary><strong>Dashboard</strong></summary>
@@ -404,15 +411,28 @@ Why default-on for official builds? With thousands of anonymous installs and zer
 
 ## Installation
 
+Build this fork from source. It needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Git,
+[Node](https://nodejs.org/) 26, [Bun](https://bun.sh/) and [Rust](https://rustup.rs/); Windows also needs the
+[extras below](#platform-support).
+
+```bash
+git clone https://github.com/IvanDrag0/claude-view
+cd claude-view
+bun install
+bun run preview          # macOS and Linux
+bun run start:windows    # Windows
+```
+
+Both commands build everything, then start the server at <http://localhost:47892>. Stop it with Ctrl+C, so it can remove
+its hooks from Claude Code's settings.
+
+The original's own installs, without this fork's changes:
+
 | Method | Command |
 |--------|---------|
-| **Shell** (recommended) | `curl -fsSL https://get.claudeview.ai/install.sh \| sh` |
+| **Shell** | `curl -fsSL https://get.claudeview.ai/install.sh \| sh` |
 | **npx** | `npx claude-view` |
 | **Plugin** (auto-start) | `claude plugin marketplace add tombelieber/claude-view && claude plugin install claude-view` |
-
-The shell installer downloads a pre-built binary (~10 MB), installs to `~/.claude-view/bin`, and adds it to your PATH. Then just run `claude-view`.
-
-**Only requirement:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed.
 
 <details>
 <summary><strong>Configuration</strong></summary>
@@ -464,8 +484,8 @@ CLAUDE_VIEW_CONFIG_DIRS="$HOME/.claude:$HOME/.claude-work" claude-view
 | Env Variable | Effect |
 |-------------|--------|
 | `CLAUDE_VIEW_DISCOVER_CONFIG_DIRS=1` | Auto-discover `$HOME/.claude*` config dirs |
-| `CLAUDE_VIEW_CONFIG_DIRS` | `:`-separated config dirs; `projects/` is appended to each |
-| `CLAUDE_VIEW_PROJECT_ROOTS` | `:`-separated `projects/` dirs directly, for non-standard layouts |
+| `CLAUDE_VIEW_CONFIG_DIRS` | `:`-separated config dirs (`;` on Windows); `projects/` is appended to each |
+| `CLAUDE_VIEW_PROJECT_ROOTS` | `:`-separated `projects/` dirs (`;` on Windows) directly, for non-standard layouts |
 
 `~/.claude` is always included and always first, so you cannot configure the
 primary directory away. Auto-discovery only accepts a directory that contains
@@ -592,8 +612,11 @@ bun dev            # Start full-stack dev (Rust + Web + Sidecar with hot reload)
 ```bash
 bun run release          # patch bump
 bun run release:minor    # minor bump
-git push origin main --tags    # triggers CI → builds → auto-publishes to npm
+git push origin main --tags    # GitHub builds the packages and creates the release
 ```
+
+The npm package is published only when the repository variable `NPM_PUBLISH` is `true`. On every push to `main`, a
+GitHub workflow runs the tests on Windows, macOS and Linux.
 
 </details>
 
@@ -603,15 +626,14 @@ git push origin main --tags    # triggers CI → builds → auto-publishes to np
 
 | Platform | Status |
 |----------|--------|
-| macOS (Apple Silicon) | Available |
-| macOS (Intel) | Available |
-| Linux (x64) | Planned |
-| Windows (x64) | Build from source (below) |
+| macOS (Apple Silicon, Intel) | Build from source |
+| Linux (x64, arm64) | Build from source |
+| Windows (x64) | Build from source |
 
-**Windows:** install [Git for Windows](https://git-scm.com/downloads/win), Node, Bun and Rust with the Visual Studio
-C++ build tools, then run `bun run start:windows` in the repository. It builds everything, then starts the server at
-<http://localhost:47892>. Add `-NoBuild` to start the last build. Stop it with Ctrl+C, so it can remove its hooks. The
-browser terminal needs `tmux` and the `bun dev` hot-reload stack needs `lsof`, so neither works on Windows.
+**Windows:** the build needs [Git for Windows](https://git-scm.com/downloads/win) and Rust with the Visual Studio C++
+build tools. `bun run start:windows -NoBuild` starts the last build again. The browser terminal is not available,
+because it needs `tmux`. Development commands, such as `bun dev` and the tests, run the repository's shell scripts with
+Git Bash.
 
 ---
 

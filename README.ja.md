@@ -481,7 +481,7 @@ git push origin main --tags    # CIをトリガー → ビルド → npmに自�
 |----------|--------|
 | macOS (Apple Silicon) | 対応済み |
 | macOS (Intel) | 対応済み |
-| Linux (x64) | 予定 |
+| Linux (x64) | [README.md](README.md#platform-support) |
 | Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
