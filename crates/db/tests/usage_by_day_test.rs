@@ -19,22 +19,28 @@ fn request(day: Date, id: &str, input: u64, output: u64) -> String {
     ) + "\n"
 }
 
-#[tokio::test]
-async fn resumed_session_keeps_each_day() {
+/// Scan one session with this transcript into a new database.
+async fn scanned(transcript: String) -> Database {
     let tmp = tempfile::tempdir().unwrap();
     let db = Database::new_in_memory().await.unwrap();
-    let (first, last) = (days_ago(9), days_ago(1));
     let project = tmp.path().join("projects").join(PROJECT);
     std::fs::create_dir_all(&project).unwrap();
-    let transcript: String = (0..10)
-        .map(|i| request(first, &format!("first-{i}"), 100_000, 0))
-        .chain([request(last, "last", 800, 200)])
-        .collect();
     std::fs::write(project.join("sess-1.jsonl"), transcript).unwrap();
     let hints = build_index_hints(tmp.path());
     scan_and_index_all(tmp.path(), &db, &hints, None, |_| {}, |_| {}, || {})
         .await
         .unwrap();
+    db
+}
+
+#[tokio::test]
+async fn resumed_session_keeps_each_day() {
+    let (first, last) = (days_ago(9), days_ago(1));
+    let transcript: String = (0..10)
+        .map(|i| request(first, &format!("first-{i}"), 100_000, 0))
+        .chain([request(last, "last", 800, 200)])
+        .collect();
+    let db = scanned(transcript).await;
     db.generate_missing_snapshots(30).await.unwrap();
 
     for project in [None, Some(PROJECT)] {
@@ -76,6 +82,24 @@ async fn resumed_session_keeps_each_day() {
             .unwrap();
         assert_eq!(trends.total_tokens.current, tokens);
         assert_eq!(trends.total_tokens.previous, 0);
+    }
+}
+
+#[tokio::test]
+async fn all_time_cost_counts_what_has_a_price() {
+    let day = days_ago(1);
+    let unpriced = request(day, "2", 100_000, 0).replace("claude-opus-4-6", "no-such-model");
+    let db = scanned(request(day, "1", 100_000, 0) + &unpriced).await;
+    db.generate_missing_snapshots(30).await.unwrap();
+
+    for project in [None, Some(PROJECT)] {
+        for range in [TimeRange::All, TimeRange::Month] {
+            let total = db
+                .get_aggregated_contributions(range, None, None, project, None)
+                .await
+                .unwrap();
+            assert_eq!(total.cost_cents, 50, "{range:?}, project {project:?}");
+        }
     }
 }
 

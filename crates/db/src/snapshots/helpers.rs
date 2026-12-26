@@ -60,14 +60,6 @@ pub(crate) fn usd_to_cents(total_cost_usd: f64) -> i64 {
     (total_cost_usd * 100.0).round() as i64
 }
 
-/// Convert optional USD totals to cents.
-///
-/// `SUM(total_cost_usd)` returns NULL when there are no priced rows.
-/// We keep the legacy integer snapshot shape and map NULL to 0 cents.
-pub(crate) fn usd_opt_to_cents(total_cost_usd: Option<f64>, _sessions_count: i64) -> i64 {
-    total_cost_usd.map(usd_to_cents).unwrap_or(0)
-}
-
 /// What was used and changed in a period.
 #[derive(Debug, Default)]
 pub(crate) struct Usage {
