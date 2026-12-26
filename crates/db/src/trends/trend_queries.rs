@@ -49,7 +49,7 @@ impl Database {
     ///
     /// Consolidated from 12 sequential queries to 3 via conditional aggregation.
     /// Query A: valid_sessions metrics (sessions, prompts, files_edited, reedited) x 2 periods
-    /// Query B: tokens from valid_sessions x 2 periods
+    /// Query B: tokens from session_usage x 2 periods
     /// Query C: commits from session_commits x 2 periods
     async fn get_trends_for_periods(
         &self,
@@ -90,16 +90,17 @@ impl Database {
         .fetch_one(self.pool())
         .await?;
 
-        // Query B — tokens from valid_sessions for both periods (replaces 2 queries)
+        // Query B — tokens on the day they were used, for both periods (replaces 2 queries)
         let (curr_tokens, prev_tokens): (i64, i64) = sqlx::query_as(
             r#"
             SELECT
-              COALESCE(SUM(CASE WHEN s.last_message_at >= ?1 AND s.last_message_at <= ?2
-                THEN COALESCE(s.total_input_tokens, 0) + COALESCE(s.total_output_tokens, 0) ELSE 0 END), 0),
-              COALESCE(SUM(CASE WHEN s.last_message_at >= ?3 AND s.last_message_at <= ?4
-                THEN COALESCE(s.total_input_tokens, 0) + COALESCE(s.total_output_tokens, 0) ELSE 0 END), 0)
-            FROM valid_sessions s
-            WHERE s.last_message_at >= ?3 AND s.last_message_at <= ?2
+              COALESCE(SUM(CASE WHEN u.usage_at >= ?1 AND u.usage_at <= ?2
+                THEN u.input_tokens + u.output_tokens ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN u.usage_at >= ?3 AND u.usage_at <= ?4
+                THEN u.input_tokens + u.output_tokens ELSE 0 END), 0)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.usage_at >= ?3 AND u.usage_at <= ?2
               AND (?5 IS NULL OR s.project_id = ?5 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?5) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?5))
               AND (?6 IS NULL OR s.git_branch = ?6)
             "#,

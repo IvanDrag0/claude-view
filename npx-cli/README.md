@@ -5,10 +5,10 @@
 **You have 10 Claude sessions running right now. What are they doing?**
 
 <p>
-  <a href="https://www.npmjs.com/package/claude-view"><img src="https://img.shields.io/npm/v/claude-view.svg" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@ivandrag0/claude-view"><img src="https://img.shields.io/npm/v/@ivandrag0/claude-view.svg" alt="npm version"></a>
   <a href="https://claudeview.ai"><img src="https://img.shields.io/badge/Website-claudeview.ai-orange" alt="Website"></a>
-  <a href="https://github.com/tombelieber/claude-view/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Platform-macOS-lightgrey.svg" alt="macOS">
+  <a href="https://github.com/IvanDrag0/claude-view/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" alt="Windows, macOS and Linux">
   <a href="https://github.com/tombelieber/claude-view/stargazers"><img src="https://img.shields.io/github/stars/tombelieber/claude-view?style=social" alt="GitHub stars"></a>
 </p>
 
@@ -21,7 +21,7 @@ Behind every "thinking..." spinner, Claude is spawning sub-agents, calling MCP s
 <div align="center">
 
 ```bash
-curl -fsSL https://get.claudeview.ai/install.sh | sh
+npx @ivandrag0/claude-view
 ```
 
 **One command. Every session visible. Real-time.**
@@ -32,10 +32,12 @@ curl -fsSL https://get.claudeview.ai/install.sh | sh
 
 ## Install
 
-| Method | Command |
-|--------|---------|
-| **Shell** (recommended) | `curl -fsSL https://get.claudeview.ai/install.sh \| sh` |
-| **npx** | `npx claude-view` |
+```bash
+npx @ivandrag0/claude-view
+```
+
+This is a fork of [claude-view](https://github.com/tombelieber/claude-view). It runs beside the original's install, not over
+it, but both use port 47892 and the data in `~/.claude-view`, so run one at a time.
 
 ---
 
@@ -47,7 +49,7 @@ curl -fsSL https://get.claudeview.ai/install.sh | sh
 - **Notification sounds** — get pinged when a session finishes or needs input
 - **Context gauge** — real-time context window usage per session
 - **Cache warm countdown** — time your messages to save tokens
-- **Cost tracking** — per-session and aggregate spend with cache savings
+- **Cost tracking** — per-session and aggregate spend with cache savings, once you turn on **Settings → Prices**
 - **Sub-agent visualization** — see the full agent tree, tool calls, MCP invocations
 - **Recently closed sessions** — sessions stay visible after ending instead of vanishing
 - **Unified live chat** — history and real-time messages in one scrollable view
@@ -97,9 +99,9 @@ curl -fsSL https://get.claudeview.ai/install.sh | sh
 
 ## How It Works
 
-On first run, `npx claude-view` downloads a platform-specific Rust binary (~10 MB) from GitHub Releases. The binary is cached at `~/.claude-view/` so subsequent runs start instantly.
+On first run, `npx @ivandrag0/claude-view` downloads a platform-specific Rust binary (~10 MB) from GitHub Releases. The binary is cached at `~/.cache/ivandrag0-claude-view/` so subsequent runs start instantly.
 
-Your sessions, code, and prompts stay on your machine — claude-view reads and indexes them entirely locally. To guide development, official builds (this npm package and the install script) send **anonymous, content-free usage analytics** by default (which features are used, app version, OS — never code, prompts, paths, or session content). A one-time notice prints on first run; opt out anytime with `CLAUDE_VIEW_TELEMETRY=0`. Builds from source send nothing. See the [Privacy Policy](https://claudeview.ai/privacy).
+Your sessions, code, and prompts stay on your machine — claude-view reads and indexes them entirely locally. To guide development, builds that carry an analytics key send **anonymous, content-free usage analytics** by default (which features are used, app version, OS — never code, prompts, paths, or session content). A one-time notice prints on first run; opt out anytime with `CLAUDE_VIEW_TELEMETRY=0`. Builds without a key, such as those from source, send nothing. See the [Privacy Policy](https://claudeview.ai/privacy).
 
 ---
 
@@ -115,7 +117,7 @@ Your sessions, code, and prompts stay on your machine — claude-view reads and 
 | OS | Architecture |
 | --- | --- |
 | macOS | Apple Silicon (arm64), Intel (x64) |
-| Linux | x64 |
+| Linux | x64, arm64 |
 | Windows | x64 |
 
 ---
@@ -124,10 +126,9 @@ Your sessions, code, and prompts stay on your machine — claude-view reads and 
 
 - [Website](https://claudeview.ai) — docs, changelog, blog
 - [Privacy Policy](https://claudeview.ai/privacy) — local-first data handling, App Store compliance
-- [GitHub Repository](https://github.com/tombelieber/claude-view) — full feature list, comparison table, architecture details
+- [GitHub Repository](https://github.com/IvanDrag0/claude-view) — full feature list, comparison table, architecture details
 - [@claude-view/plugin](https://www.npmjs.com/package/@claude-view/plugin) — Claude Code plugin with 8 MCP tools and 3 skills
 - [claude-backup](https://github.com/tombelieber/claude-backup) — Claude Code deletes your sessions after 30 days. This saves them.
-- [Report an Issue](https://github.com/tombelieber/claude-view/issues)
 - [Discord](https://discord.gg/G7wdZTpRfu)
 
 ---

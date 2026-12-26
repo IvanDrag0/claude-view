@@ -481,7 +481,7 @@ git push origin main --tags    # aciona CI → builds → publica automaticament
 |------------|--------|
 | macOS (Apple Silicon) | Disponivel |
 | macOS (Intel) | Disponivel |
-| Linux (x64) | Planejado |
+| Linux (x64) | [README.md](README.md#platform-support) |
 | Windows (x64) | [README.md](README.md#platform-support) |
 
 ---

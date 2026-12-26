@@ -46,7 +46,7 @@ pub struct ReportPreview {
     pub project_count: i64,
     #[ts(type = "number")]
     pub total_duration_secs: i64,
-    /// Sum of priced session costs only (sessions with NULL total_cost_usd are excluded).
+    /// Cost of the usage in range; usage of a model without a price is left out.
     #[ts(type = "number")]
     pub total_cost_cents: i64,
     /// True when one or more sessions in range have unpriced usage.
@@ -286,7 +286,7 @@ impl Database {
         Ok(top_n_by_prefix(&totals, ToolKind::Skill, limit))
     }
 
-    /// Query total input and output tokens for sessions in a date range.
+    /// Query total input and output tokens used in a date range.
     pub async fn get_token_totals_in_range(
         &self,
         start_ts: i64,
@@ -294,10 +294,11 @@ impl Database {
     ) -> DbResult<(i64, i64)> {
         let row: (i64, i64) = sqlx::query_as(
             r#"SELECT
-                COALESCE(SUM(total_input_tokens), 0),
-                COALESCE(SUM(total_output_tokens), 0)
-               FROM valid_sessions
-               WHERE first_message_at >= ? AND first_message_at <= ?"#,
+                COALESCE(SUM(u.input_tokens), 0),
+                COALESCE(SUM(u.output_tokens), 0)
+               FROM session_usage u
+               JOIN valid_sessions s ON s.id = u.session_id
+               WHERE u.usage_at >= ? AND u.usage_at <= ?"#,
         )
         .bind(start_ts)
         .bind(end_ts)
@@ -306,22 +307,37 @@ impl Database {
         Ok(row)
     }
 
-    /// Aggregate preview stats for sessions in a date range.
+    /// Aggregate preview stats for a date range.
     ///
-    /// Uses `first_message_at` (unix timestamp) for filtering.
+    /// Sessions count at their first message, cost at the time of each request.
     /// `start_ts` and `end_ts` are unix timestamps for the range bounds.
     pub async fn get_report_preview(&self, start_ts: i64, end_ts: i64) -> DbResult<ReportPreview> {
         // Aggregate stats
-        let stats: (i64, i64, i64, i64, Option<f64>, i64) = sqlx::query_as(
+        let stats: (i64, i64, i64) = sqlx::query_as(
             r#"SELECT
                 COUNT(*) as session_count,
                 COUNT(DISTINCT project_display_name) as project_count,
-                COALESCE(SUM(duration_seconds), 0) as total_duration,
-                COALESCE(SUM(total_input_tokens + total_output_tokens), 0) as total_tokens,
-                SUM(total_cost_usd) as total_cost_usd,
-                SUM(CASE WHEN total_cost_usd IS NULL THEN 1 ELSE 0 END) as unpriced_session_count
+                COALESCE(SUM(duration_seconds), 0) as total_duration
             FROM valid_sessions
             WHERE first_message_at >= ? AND first_message_at <= ?"#,
+        )
+        .bind(start_ts)
+        .bind(end_ts)
+        .fetch_one(self.pool())
+        .await?;
+
+        let (total_cost_usd, unpriced_session_count): (Option<f64>, i64) = sqlx::query_as(
+            r#"SELECT
+                SUM(u.input_cost_usd + u.output_cost_usd
+                    + u.cache_read_cost_usd + u.cache_creation_cost_usd),
+                COUNT(DISTINCT CASE
+                    WHEN u.input_cost_usd IS NULL
+                     AND u.input_tokens + u.output_tokens
+                         + u.cache_read_tokens + u.cache_creation_tokens > 0
+                    THEN u.session_id END)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.usage_at >= ? AND u.usage_at <= ?"#,
         )
         .bind(start_ts)
         .bind(end_ts)
@@ -349,8 +365,7 @@ impl Database {
             })
             .collect();
 
-        let total_cost_cents = (stats.4.unwrap_or(0.0) * 100.0).round() as i64;
-        let unpriced_session_count = stats.5;
+        let total_cost_cents = (total_cost_usd.unwrap_or(0.0) * 100.0).round() as i64;
         let has_unpriced_usage = unpriced_session_count > 0;
 
         Ok(ReportPreview {
@@ -489,6 +504,9 @@ mod tests {
             "INSERT INTO session_stats (session_id, source_content_hash, source_size, parser_version, stats_version, indexed_at, project_id, file_path, preview, project_display_name, first_message_at, last_message_at, duration_seconds, total_input_tokens, total_output_tokens) VALUES ('s2', X'00', 0, 1, 4, 0, 'p1', '/tmp/s2.jsonl', 'Test', 'proj', 1100, 1300, 200, 347000, 44000)"
         ).execute(db.pool()).await.unwrap();
 
+        crate::indexer_parallel::fill_missing_usage(&db)
+            .await
+            .unwrap();
         let (input, output) = db.get_token_totals_in_range(0, 2000).await.unwrap();
         assert_eq!(input, 847000);
         assert_eq!(output, 124000);

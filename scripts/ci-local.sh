@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Local CI — all quality gates for this machine.
-# GitHub Actions only handles cross-platform build + npm publish.
+# GitHub Actions builds releases and runs the checks on Windows, macOS and Linux (test.yml).
 #
 # Usage:
 #   ./scripts/ci-local.sh              # run all gates

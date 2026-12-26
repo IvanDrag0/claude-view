@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::snapshots::helpers::{usd_opt_to_cents, usd_to_cents};
+    use crate::snapshots::helpers::usd_to_cents;
     use crate::snapshots::types::*;
     use crate::Database;
     use jiff::ZonedDateTime;
@@ -43,14 +43,6 @@ mod tests {
         assert_eq!(usd_to_cents(2.50), 250);
         assert_eq!(usd_to_cents(0.0), 0);
         assert_eq!(usd_to_cents(0.026), 3); // rounded
-    }
-
-    #[test]
-    fn test_usd_opt_to_cents() {
-        assert_eq!(usd_opt_to_cents(Some(2.50), 1), 250);
-        assert_eq!(usd_opt_to_cents(Some(0.0), 1), 0);
-        assert_eq!(usd_opt_to_cents(None, 0), 0);
-        assert_eq!(usd_opt_to_cents(None, 3), 0);
     }
 
     #[tokio::test]

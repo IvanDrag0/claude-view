@@ -1,7 +1,7 @@
 // crates/db/src/snapshots/generation.rs
 //! Snapshot generation (daily job) and weekly rollup.
 
-use super::helpers::usd_opt_to_cents;
+use super::helpers::{usage_by_day, usd_to_cents};
 use super::types::SnapshotStats;
 use crate::{Database, DbResult};
 use jiff::ZonedDateTime;
@@ -13,15 +13,11 @@ impl Database {
     /// and upserts it into the contribution_snapshots table.
     pub async fn generate_daily_snapshot(&self, date: &str) -> DbResult<()> {
         // Get session aggregates for the date (global)
-        let session_agg: (i64, i64, i64, i64, i64, Option<f64>) = sqlx::query_as(
+        let session_agg: (i64, i64) = sqlx::query_as(
             r#"
             SELECT
                 COUNT(*) as sessions_count,
-                COALESCE(SUM(ai_lines_added), 0) as ai_lines_added,
-                COALESCE(SUM(ai_lines_removed), 0) as ai_lines_removed,
-                COALESCE(SUM(total_input_tokens + total_output_tokens), 0) as tokens_used,
-                COALESCE(SUM(files_edited_count), 0) as files_edited_count,
-                SUM(total_cost_usd) as total_cost_usd
+                COALESCE(SUM(files_edited_count), 0) as files_edited_count
             FROM valid_sessions
             WHERE date(last_message_at, 'unixepoch', 'localtime') = ?1
             "#,
@@ -47,7 +43,7 @@ impl Database {
         .fetch_one(self.pool())
         .await?;
 
-        let cost_cents = usd_opt_to_cents(session_agg.5, session_agg.0);
+        let usage = self.usage_total(date, date, None, None).await?;
 
         // Upsert global snapshot (project_id = NULL, branch = NULL)
         self.upsert_snapshot(
@@ -55,14 +51,14 @@ impl Database {
             None, // global
             None, // all branches
             session_agg.0,
-            session_agg.1,
-            session_agg.2,
+            usage.lines_added,
+            usage.lines_removed,
             commit_agg.0,
             commit_agg.1,
             commit_agg.2,
-            session_agg.3,
-            cost_cents,
-            session_agg.4,
+            usage.tokens_used,
+            usd_to_cents(usage.cost_usd),
+            session_agg.1,
         )
         .await?;
 
@@ -86,25 +82,33 @@ impl Database {
             })
             .collect();
 
-        if dates.is_empty() {
+        let (Some(last), Some(first)) = (dates.first(), dates.last()) else {
             return Ok(0);
-        }
+        };
 
         // Batch all snapshot generation in a single transaction
         let mut tx = self.pool().begin().await?;
         let mut count = 0u32;
 
+        // Clear the range first: a day whose usage has moved keeps no old row, and
+        // UNIQUE(date, project_id, branch) doesn't catch NULL duplicates.
+        sqlx::query(
+            "DELETE FROM contribution_snapshots \
+             WHERE date >= ?1 AND date <= ?2 AND project_id IS NULL AND branch IS NULL",
+        )
+        .bind(first)
+        .bind(last)
+        .execute(&mut *tx)
+        .await?;
+        let mut usage_by_day = usage_by_day(&mut *tx, first, last, None, None).await?;
+
         for date in &dates {
             // Inline the snapshot generation to use the transaction
-            let session_agg: (i64, i64, i64, i64, i64, Option<f64>) = sqlx::query_as(
+            let session_agg: (i64, i64) = sqlx::query_as(
                 r#"
                 SELECT
                     COUNT(*) as sessions_count,
-                    COALESCE(SUM(ai_lines_added), 0) as ai_lines_added,
-                    COALESCE(SUM(ai_lines_removed), 0) as ai_lines_removed,
-                    COALESCE(SUM(total_input_tokens + total_output_tokens), 0) as tokens_used,
-                    COALESCE(SUM(files_edited_count), 0) as files_edited_count,
-                    SUM(total_cost_usd) as total_cost_usd
+                    COALESCE(SUM(files_edited_count), 0) as files_edited_count
                 FROM valid_sessions
                 WHERE date(last_message_at, 'unixepoch', 'localtime') = ?1
                 "#,
@@ -129,21 +133,12 @@ impl Database {
             .fetch_one(&mut *tx)
             .await?;
 
-            // Skip dates with no session activity
-            if session_agg.0 == 0 && commit_agg.0 == 0 {
+            // Skip dates with no activity
+            let usage = usage_by_day.remove(date);
+            if session_agg.0 == 0 && commit_agg.0 == 0 && usage.is_none() {
                 continue;
             }
-
-            let cost_cents = usd_opt_to_cents(session_agg.5, session_agg.0);
-
-            // Delete any existing row for this (date, NULL, NULL) combo,
-            // since UNIQUE(date, project_id, branch) doesn't catch NULL duplicates.
-            sqlx::query(
-                "DELETE FROM contribution_snapshots WHERE date = ?1 AND project_id IS NULL AND branch IS NULL",
-            )
-            .bind(date)
-            .execute(&mut *tx)
-            .await?;
+            let usage = usage.unwrap_or_default();
 
             sqlx::query(
                 r#"
@@ -155,14 +150,14 @@ impl Database {
             )
             .bind(date)
             .bind(session_agg.0)
-            .bind(session_agg.1)
-            .bind(session_agg.2)
+            .bind(usage.lines_added)
+            .bind(usage.lines_removed)
             .bind(commit_agg.0)
             .bind(commit_agg.1)
             .bind(commit_agg.2)
-            .bind(session_agg.3)
-            .bind(cost_cents)
-            .bind(session_agg.4)
+            .bind(usage.tokens_used)
+            .bind(usd_to_cents(usage.cost_usd))
+            .bind(session_agg.1)
             .execute(&mut *tx)
             .await?;
 

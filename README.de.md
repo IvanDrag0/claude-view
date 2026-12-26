@@ -481,7 +481,7 @@ git push origin main --tags    # löst CI aus → baut → veröffentlicht autom
 |----------|--------|
 | macOS (Apple Silicon) | Verfügbar |
 | macOS (Intel) | Verfügbar |
-| Linux (x64) | Geplant |
+| Linux (x64) | [README.md](README.md#platform-support) |
 | Windows (x64) | [README.md](README.md#platform-support) |
 
 ---

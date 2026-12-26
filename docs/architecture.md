@@ -65,6 +65,14 @@ types. The workspace-hack crate holds Cargo feature unification dependencies.
    request types. Both Web and sidecar consume it. Shared conversation blocks
    depend on leaf event payloads.
 
+## Stored usage
+
+The indexer writes tokens, cost and changed lines to the `session_usage` table, in
+15-minute steps per model. A request is priced once, by itself, and every page
+reads that figure. Totals by day, week and month take usage from the time of the
+request; sessions, prompts and edited files count at the session's last message.
+A deleted transcript leaves its stored statistics in place.
+
 ## Local verification
 
 | Gate | Command |
@@ -83,7 +91,11 @@ staged formatting and architecture through the repository hooks. Pre-push runs
 [affected verification](../tools/verify-affected.mts) and the existing Cargo
 and hook checks. Use `bun run verify:affected -- --e2e` to include browser
 verification when the changed paths affect the Web stack. GitHub Actions handle
-release builds and publishing.
+release builds and publishing, and [one workflow](../.github/workflows/test.yml)
+runs the checks on Windows, macOS and Linux on every push to `main`.
+
+The root package scripts run the shell scripts through
+[a launcher](../tools/bash.mts) that picks Git Bash on Windows.
 
 Use [scripts/cq](../scripts/cq) for build, test, check, Clippy, run, bench and doc tasks.
 It queues heavy jobs and shares the Cargo target directory across worktrees.

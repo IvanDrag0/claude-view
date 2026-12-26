@@ -481,7 +481,7 @@ git push origin main --tags    # activa CI → compila → auto-publica en npm
 |----------|--------|
 | macOS (Apple Silicon) | Disponible |
 | macOS (Intel) | Disponible |
-| Linux (x64) | Planeado |
+| Linux (x64) | [README.md](README.md#platform-support) |
 | Windows (x64) | [README.md](README.md#platform-support) |
 
 ---

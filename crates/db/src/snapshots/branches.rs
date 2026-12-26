@@ -7,6 +7,9 @@ use jiff::ZonedDateTime;
 
 impl Database {
     /// Get contribution breakdown by branch.
+    ///
+    /// Changed lines count on the day of the edit, so a branch can have lines but no
+    /// session in a range.
     pub async fn get_branch_breakdown(
         &self,
         range: TimeRange,
@@ -40,11 +43,11 @@ impl Database {
         // Query sessions grouped by branch for the time range
         if let Some(pid) = project_id {
             // Project-filtered: no need to return project info (it's redundant)
-            let rows: Vec<(Option<String>, i64, i64, i64, i64, i64, Option<i64>)> = sqlx::query_as(
+            let rows: Vec<(Option<String>, i64, i64, i64, i64, Option<i64>)> = sqlx::query_as(
                 r#"
                 SELECT
                     s.git_branch,
-                    COUNT(*) as sessions_count,
+                    SUM(s.sessions) as sessions_count,
                     COALESCE(SUM(s.ai_lines_added), 0) as lines_added,
                     COALESCE(SUM(s.ai_lines_removed), 0) as lines_removed,
                     COALESCE((SELECT COUNT(DISTINCT sc.commit_hash) FROM session_commits sc
@@ -54,13 +57,26 @@ impl Database {
                         AND date(s2.last_message_at, 'unixepoch', 'localtime') <= ?3
                         AND s2.git_branch IS s.git_branch
                     ), 0) as commits_count,
-                    COALESCE(SUM(s.files_edited_count), 0) as files_edited,
                     MAX(s.last_message_at) as last_activity
-                FROM valid_sessions s
-                WHERE (s.project_id = ?1 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?1) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?1))
-                  AND date(s.last_message_at, 'unixepoch', 'localtime') >= ?2
-                  AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?3
-                  AND (?4 IS NULL OR s.git_branch = ?4)
+                FROM (
+                    SELECT git_branch, last_message_at,
+                           1 AS sessions, 0 AS ai_lines_added, 0 AS ai_lines_removed
+                    FROM valid_sessions s
+                    WHERE date(s.last_message_at, 'unixepoch', 'localtime') >= ?2
+                      AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?3
+                      AND (s.project_id = ?1 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?1) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?1))
+                      AND (?4 IS NULL OR s.git_branch = ?4)
+                    UNION ALL
+                    SELECT git_branch, NULL,
+                           0, u.ai_lines_added, u.ai_lines_removed
+                    FROM session_usage u
+                    JOIN valid_sessions s ON s.id = u.session_id
+                    WHERE u.ai_lines_added + u.ai_lines_removed > 0
+                      AND u.usage_at >= unixepoch(?2, 'utc')
+                      AND u.usage_at < unixepoch(?3, '+1 day', 'utc')
+                      AND (s.project_id = ?1 OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?1) OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?1))
+                      AND (?4 IS NULL OR s.git_branch = ?4)
+                ) s
                 GROUP BY s.git_branch
                 ORDER BY sessions_count DESC
                 "#,
@@ -81,7 +97,6 @@ impl Database {
                         lines_added,
                         lines_removed,
                         commits_count,
-                        _files_edited,
                         last_activity,
                     )| {
                         BranchBreakdown {
@@ -106,7 +121,6 @@ impl Database {
                 i64,
                 i64,
                 i64,
-                i64,
                 Option<i64>,
                 Option<String>,
                 Option<String>,
@@ -114,7 +128,7 @@ impl Database {
                 r#"
                 SELECT
                     s.git_branch,
-                    COUNT(*) as sessions_count,
+                    SUM(s.sessions) as sessions_count,
                     COALESCE(SUM(s.ai_lines_added), 0) as lines_added,
                     COALESCE(SUM(s.ai_lines_removed), 0) as lines_removed,
                     COALESCE((SELECT COUNT(DISTINCT sc.commit_hash) FROM session_commits sc
@@ -124,14 +138,26 @@ impl Database {
                         AND s2.project_id IS s.project_id
                         AND s2.git_branch IS s.git_branch
                     ), 0) as commits_count,
-                    COALESCE(SUM(s.files_edited_count), 0) as files_edited,
                     MAX(s.last_message_at) as last_activity,
                     s.project_id,
                     COALESCE(s.project_display_name, s.project_id) as project_name
-                FROM valid_sessions s
-                WHERE date(s.last_message_at, 'unixepoch', 'localtime') >= ?1
-                  AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
-                  AND (?3 IS NULL OR s.git_branch = ?3)
+                FROM (
+                    SELECT project_id, project_display_name, git_branch, last_message_at,
+                           1 AS sessions, 0 AS ai_lines_added, 0 AS ai_lines_removed
+                    FROM valid_sessions s
+                    WHERE date(s.last_message_at, 'unixepoch', 'localtime') >= ?1
+                      AND date(s.last_message_at, 'unixepoch', 'localtime') <= ?2
+                      AND (?3 IS NULL OR s.git_branch = ?3)
+                    UNION ALL
+                    SELECT project_id, project_display_name, git_branch, NULL,
+                           0, u.ai_lines_added, u.ai_lines_removed
+                    FROM session_usage u
+                    JOIN valid_sessions s ON s.id = u.session_id
+                    WHERE u.ai_lines_added + u.ai_lines_removed > 0
+                      AND u.usage_at >= unixepoch(?1, 'utc')
+                      AND u.usage_at < unixepoch(?2, '+1 day', 'utc')
+                      AND (?3 IS NULL OR s.git_branch = ?3)
+                ) s
                 GROUP BY s.project_id, s.git_branch
                 ORDER BY sessions_count DESC
                 "#,
@@ -151,7 +177,6 @@ impl Database {
                         lines_added,
                         lines_removed,
                         commits_count,
-                        _files_edited,
                         last_activity,
                         pid,
                         pname,

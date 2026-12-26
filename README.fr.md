@@ -481,7 +481,7 @@ git push origin main --tags    # declenche la CI → compile → publie automati
 |----------|--------|
 | macOS (Apple Silicon) | Disponible |
 | macOS (Intel) | Disponible |
-| Linux (x64) | Prevu |
+| Linux (x64) | [README.md](README.md#platform-support) |
 | Windows (x64) | [README.md](README.md#platform-support) |
 
 ---
