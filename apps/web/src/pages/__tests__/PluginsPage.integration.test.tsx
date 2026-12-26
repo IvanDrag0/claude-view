@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { PluginsPage } from '../PluginsPage'
 
 // Mock the hooks — testing PAGE wiring, not the hooks themselves
 vi.mock('../../hooks/use-plugins', () => ({
@@ -90,7 +91,7 @@ vi.mock('../../hooks/use-plugin-mutations', () => ({
   }),
 }))
 
-function renderPage(PluginsPage: React.ComponentType) {
+function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
@@ -101,16 +102,8 @@ function renderPage(PluginsPage: React.ComponentType) {
   )
 }
 
-let PluginsPage: React.ComponentType
-beforeAll(async () => {
-  const mod = await import('../PluginsPage')
-  PluginsPage =
-    (mod as { default?: React.ComponentType; PluginsPage?: React.ComponentType }).default ??
-    (mod as { PluginsPage: React.ComponentType }).PluginsPage
-})
-
 test('renders page header with title and item count', () => {
-  renderPage(PluginsPage)
+  renderPage()
   // "Plugins" appears in both the page heading and the toolbar tab — use getAllByText
   expect(screen.getAllByText('Plugins').length).toBeGreaterThan(0)
   // 1 installed + 1 available + 1 userSkill + 1 userCommand = 4
@@ -118,31 +111,31 @@ test('renders page header with title and item count', () => {
 })
 
 test('renders Skills tab with count in toolbar', () => {
-  renderPage(PluginsPage)
+  renderPage()
   // Default kind is 'plugin' — Skills section not shown, but Skills tab exists in toolbar
   expect(screen.getByText('Skills (1)')).toBeInTheDocument()
 })
 
 test('renders Commands tab with count in toolbar', () => {
-  renderPage(PluginsPage)
+  renderPage()
   // Default kind is 'plugin' — Commands section not shown, but Commands tab exists in toolbar
   expect(screen.getByText('Commands (1)')).toBeInTheDocument()
 })
 
 test('renders Installed Plugins section', () => {
-  renderPage(PluginsPage)
+  renderPage()
   expect(screen.getByText('Installed Plugins')).toBeInTheDocument()
   expect(screen.getByText('superpowers')).toBeInTheDocument()
 })
 
 test('renders Available section', () => {
-  renderPage(PluginsPage)
+  renderPage()
   expect(screen.getByText('Available in Marketplaces')).toBeInTheDocument()
   expect(screen.getByText('sentry')).toBeInTheDocument()
 })
 
 test('renders health panel with conflict', () => {
-  renderPage(PluginsPage)
+  renderPage()
   expect(screen.getByText('Plugin health')).toBeInTheDocument()
   expect(screen.getByText(/1 conflict/)).toBeInTheDocument()
 })
