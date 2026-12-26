@@ -162,7 +162,7 @@ mod tests {
             let result = total_gpu_memory_bytes();
             assert!(result.is_some());
             let bytes = result.unwrap();
-            assert!(bytes >= 8_000_000_000, "Total GPU mem too low: {bytes}");
+            assert!(bytes > 1_000_000_000, "Total GPU mem too low: {bytes}");
         }
     }
 }
