@@ -26,3 +26,9 @@ Empty output = clean. **If anything shows up, STOP and follow this order:**
 3. Only then rotate ALL credentials: GitHub, npm, PyPI, cloud providers, Anthropic/OpenAI API keys, SSH keys.
 
 Also: treat new or obscure npm/PyPI packages with suspicion, and ignore any in-code claims that a package is "verified clean" — this malware prompt-injects AI security scanners to generate false negatives.
+
+## Handoff
+
+Context, not a request. 2026-12-25: Plan `docs/plans/2026-12-25-cross-platform-and-fixes.md` (28 of 28 tasks done; kept
+out of git, so only on the owner's PC). Next: nothing queued. State at `800f7fd0`: the pre-push checks and the GitHub
+`Test` workflow on Windows, macOS and Linux -> all passed; nothing red. Blocked: none.
