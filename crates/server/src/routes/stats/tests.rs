@@ -6,6 +6,7 @@ mod tests {
         http::{Request, StatusCode},
     };
     use claude_view_core::{SessionInfo, ToolCounts};
+    use claude_view_db::indexer_parallel::fill_missing_usage;
     use claude_view_db::{AggregateCostBreakdown, Database};
     use sqlx::Executor;
     use tower::ServiceExt;
@@ -69,9 +70,7 @@ mod tests {
             )
             .await
             .unwrap();
-        claude_view_db::indexer_parallel::fill_missing_usage(db)
-            .await
-            .unwrap();
+        fill_missing_usage(db).await.unwrap();
     }
 
     fn session_fixture(id: &str, modified_at: i64, is_sidechain: bool) -> SessionInfo {
@@ -1075,6 +1074,7 @@ mod tests {
         .await
         .unwrap();
 
+        fill_missing_usage(&db).await.unwrap();
         let app = build_app(db);
 
         // Query with time range that includes the session

@@ -1,7 +1,8 @@
 // crates/db/src/queries/ai_generation.rs
 // AI generation statistics queries (token usage by model/project).
 //
-// Tokens and cost per model come from `session_usage` (written by indexer_parallel).
+// Tokens and cost come from `session_usage` (written by indexer_parallel) and count on
+// the day of the request; edited files count on the day of the session's last message.
 
 use super::{AIGenerationStats, AggregateCostBreakdown, TokensByModel, TokensByProject};
 use crate::{Database, DbResult};
@@ -55,20 +56,9 @@ impl Database {
         let from = from.unwrap_or(1);
         let to = to.unwrap_or(i64::MAX);
 
-        let (
-            files_created,
-            total_input_tokens,
-            total_output_tokens,
-            cache_read_tokens,
-            cache_creation_tokens,
-        ): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        let files_created: i64 = sqlx::query_scalar(
             r#"
-                SELECT
-                    COALESCE(SUM(files_edited_count), 0),
-                    COALESCE(SUM(total_input_tokens), 0),
-                    COALESCE(SUM(total_output_tokens), 0),
-                    COALESCE(SUM(cache_read_tokens), 0),
-                    COALESCE(SUM(cache_creation_tokens), 0)
+                SELECT COALESCE(SUM(files_edited_count), 0)
                 FROM valid_sessions
                 WHERE last_message_at >= ?1
                   AND last_message_at <= ?2
@@ -77,6 +67,35 @@ impl Database {
                        OR (project_path IS NOT NULL AND project_path <> '' AND project_path = ?3))
                   AND (?4 IS NULL OR git_branch = ?4)
                 "#,
+        )
+        .bind(from)
+        .bind(to)
+        .bind(project)
+        .bind(branch)
+        .fetch_one(self.pool())
+        .await?;
+
+        let (total_input_tokens, total_output_tokens, cache_read_tokens, cache_creation_tokens): (
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            r#"
+            SELECT
+                COALESCE(SUM(u.input_tokens), 0),
+                COALESCE(SUM(u.output_tokens), 0),
+                COALESCE(SUM(u.cache_read_tokens), 0),
+                COALESCE(SUM(u.cache_creation_tokens), 0)
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.usage_at >= ?1
+              AND u.usage_at <= ?2
+              AND (?3 IS NULL OR s.project_id = ?3
+                   OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3)
+                   OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
+              AND (?4 IS NULL OR s.git_branch = ?4)
+            "#,
         )
         .bind(from)
         .bind(to)
@@ -102,18 +121,19 @@ impl Database {
         let project_rows: Vec<(String, i64, i64)> = sqlx::query_as(
             r#"
             SELECT
-                COALESCE(project_display_name, project_id) as project,
-                COALESCE(SUM(total_input_tokens), 0) as input_tokens,
-                COALESCE(SUM(total_output_tokens), 0) as output_tokens
-            FROM valid_sessions
-            WHERE last_message_at >= ?1
-              AND last_message_at <= ?2
-              AND (?3 IS NULL OR project_id = ?3
-                   OR (git_root IS NOT NULL AND git_root <> '' AND git_root = ?3)
-                   OR (project_path IS NOT NULL AND project_path <> '' AND project_path = ?3))
-              AND (?4 IS NULL OR git_branch = ?4)
-            GROUP BY project_id
-            ORDER BY (COALESCE(SUM(total_input_tokens), 0) + COALESCE(SUM(total_output_tokens), 0)) DESC
+                COALESCE(s.project_display_name, s.project_id) as project,
+                SUM(u.input_tokens) as input_tokens,
+                SUM(u.output_tokens) as output_tokens
+            FROM session_usage u
+            JOIN valid_sessions s ON s.id = u.session_id
+            WHERE u.usage_at >= ?1
+              AND u.usage_at <= ?2
+              AND (?3 IS NULL OR s.project_id = ?3
+                   OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3)
+                   OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
+              AND (?4 IS NULL OR s.git_branch = ?4)
+            GROUP BY s.project_id
+            ORDER BY SUM(u.input_tokens + u.output_tokens) DESC
             LIMIT 6
             "#,
         )
@@ -199,8 +219,8 @@ impl Database {
             FROM session_usage u
             JOIN valid_sessions s ON s.id = u.session_id
             WHERE u.model_id <> ''
-              AND s.last_message_at >= ?1
-              AND s.last_message_at <= ?2
+              AND u.usage_at >= ?1
+              AND u.usage_at <= ?2
               AND (?3 IS NULL OR s.project_id = ?3
                    OR (s.git_root IS NOT NULL AND s.git_root <> '' AND s.git_root = ?3)
                    OR (s.project_path IS NOT NULL AND s.project_path <> '' AND s.project_path = ?3))
